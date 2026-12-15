@@ -1,8 +1,9 @@
 const $=id=>document.getElementById(id);
 let socket,generation=0,retryTimer,retryAttempt=0,relayMode=false,rendering=false,frames=0;
 let authConfig={googleEnabled:false,passwordEnabled:false};
+let selectedCamera=localStorage.getItem('hc_camera')||'tablet';
 const status=text=>$('status').textContent=text;
-function showLogin(){ $('login').hidden=!authConfig.passwordEnabled;$('google-login').hidden=!authConfig.googleEnabled; }
+function showLogin(){ $('login').hidden=!authConfig.passwordEnabled;$('google-login').hidden=!authConfig.googleEnabled;$('camera-controls').hidden=true; }
 function hideLogin(){ $('login').hidden=true;$('google-login').hidden=true; }
 function clearImage(){relayMode=false;frames=0;$('relay').hidden=true;$('placeholder').hidden=false;}
 function close(){
@@ -23,7 +24,17 @@ async function connect(){
     if(!response.ok){retry(current);return;}
   }catch{retry(current);return;}
   if(current!==generation)return;
-  socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/home-cam/ws/viewer');
+  try{
+    const response=await fetch('./api/cameras');
+    if(!response.ok){showLogin();status('로그인 상태를 확인해 주세요.');return;}
+    const {cameras}=await response.json();
+    if(current!==generation)return;
+    if(!cameras.some(camera=>camera.id===selectedCamera))selectedCamera=cameras[0]?.id;
+    const select=$('camera-select');select.replaceChildren();
+    for(const camera of cameras){const option=document.createElement('option');option.value=camera.id;option.textContent=camera.name+(camera.online?' · 대기 중':' · 오프라인');select.append(option);}
+    select.value=selectedCamera;$('camera-controls').hidden=false;
+  }catch{retry(current);return;}
+  socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/home-cam/ws/viewer?camera='+encodeURIComponent(selectedCamera));
   const ws=socket;ws.binaryType='arraybuffer';
   ws.onopen=()=>{if(current!==generation)return;retryAttempt=0;hideLogin();status('카메라 원격 대기 확인 중');};
   ws.onclose=e=>{
@@ -82,6 +93,7 @@ $('logout').onclick=async()=>{
   showLogin();
 };
 $('reconnect').onclick=()=>connect();
+$('camera-select').onchange=()=>{selectedCamera=$('camera-select').value;localStorage.setItem('hc_camera',selectedCamera);connect();};
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('screen').requestFullscreen();}catch{status('이 브라우저는 전체 화면을 지원하지 않습니다.');}};
 window.addEventListener('pagehide',close);
 window.addEventListener('pageshow',e=>{if(e.persisted)connect();});

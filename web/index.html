@@ -4,6 +4,7 @@
 <h1>집 안의 작은 창</h1><p>어디서든 로그인하면 집의 카메라를 켜고 볼 수 있습니다.</p>
 <div id="google-login" hidden><p>허용된 Google 계정으로 로그인하세요.</p><div id="google-button"></div></div>
 <form id="login" hidden><label for="password">시청 비밀번호</label><div><input id="password" type="password" autocomplete="current-password" required minlength="12"><button>카메라 보기</button></div></form>
+<div id="camera-controls" hidden><label for="camera-select">카메라 선택</label><select id="camera-select" aria-label="카메라 선택"></select></div>
 <section id="screen"><canvas id="relay" hidden></canvas><p id="placeholder">집의 카메라 연결을 기다리고 있습니다.</p></section>
 <footer><button id="fullscreen" type="button">전체 화면</button><button id="reconnect" type="button">다시 연결</button><button id="logout" type="button">시청 종료</button></footer>
 <p class="note">서버 중계 모드 · 탭에서 원격 대기를 켜 두면 시청할 때 촬영을 시작하고 시청 종료 시 카메라를 끕니다. 영상은 사용자 VM을 거쳐 전송됩니다. 녹화와 소리는 지원하지 않습니다.</p>

@@ -8,7 +8,7 @@ import { googleVerifier, allowedGoogleAccount } from './google-auth.mjs';
 
 const equal = (a,b) => typeof a==='string' && typeof b==='string' && Buffer.byteLength(a)===Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a),Buffer.from(b));
 export function createApp({cameraToken, viewerPassword, origin, secure=true, trustProxy=false,
-  googleClientId='',googleAllowedEmails=[],passwordEnabled=true,verifyGoogleToken}) {
+  googleClientId='',googleAllowedEmails=[],passwordEnabled=true,verifyGoogleToken,additionalCameras=[]}) {
   const allowedEmails=new Set(googleAllowedEmails.map(email=>email.trim().toLowerCase()).filter(Boolean));
   const googleEnabled=!!googleClientId;
   if(googleEnabled && (!googleClientId.endsWith('.apps.googleusercontent.com') || !allowedEmails.size))throw Error('Google client ID and allowed accounts required');
@@ -16,10 +16,16 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
   const verifyGoogle=googleEnabled?(verifyGoogleToken||googleVerifier(googleClientId)):null;
   const sessions=new Map(), failures=new Map();
   const challenges=new Map();
-  let camera=null, viewer=null;
-  let relayViewer=null;
-  let cameraCapturing=false;
-  let diagnostics={};
+  if(!Array.isArray(additionalCameras) || additionalCameras.length>7)throw Error('Invalid camera configuration');
+  const devices=[{id:'tablet',name:'갤럭시탭',token:cameraToken},...additionalCameras];
+  const ids=new Set(),tokens=new Set();
+  for(const device of devices){
+    if(!device || typeof device.id!=='string' || !/^[a-z0-9-]{1,32}$/.test(device.id) || typeof device.name!=='string' || !device.name.trim() || device.name.length>48 || typeof device.token!=='string' || device.token.length<24 || ids.has(device.id) || tokens.has(device.token))
+      throw Error('Camera IDs and tokens must be valid and unique');
+    ids.add(device.id);tokens.add(device.token);
+  }
+  const rooms=new Map(devices.map(device=>[device.id,makeRoom(device)]));
+  const defaultRoom=rooms.get('tablet');
   const send=(socket,value) => { if(socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify(value)); };
   const authenticated=req => {
     const token=/\bhc_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
@@ -70,11 +76,15 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
     }
     if(req.url==='/home-cam/api/session' && req.method==='GET'){
       if(!authenticated(req))return reply(401,'Unauthorized');
-      return reply(200,JSON.stringify({authenticated:true,cameraOnline:!!camera}),'application/json');
+      return reply(200,JSON.stringify({authenticated:true,cameraOnline:defaultRoom.summary().online}),'application/json');
+    }
+    if(req.url==='/home-cam/api/cameras' && req.method==='GET'){
+      if(!authenticated(req))return reply(401,'Unauthorized');
+      return reply(200,JSON.stringify({cameras:[...rooms.values()].map(room=>room.summary())}),'application/json');
     }
     if(req.url==='/home-cam/api/diagnostics' && req.method==='GET'){
       if(!authenticated(req))return reply(401,'Unauthorized');
-      return reply(200,JSON.stringify({cameraOnline:!!camera,viewerOnline:!!viewer,cameraCapturing,...diagnostics}),'application/json');
+      return reply(200,JSON.stringify({...defaultRoom.snapshot(),cameras:[...rooms.values()].map(room=>room.summary())}),'application/json');
     }
     if(req.url==='/home-cam/api/login' && req.method==='POST'){
       if(!passwordEnabled)return reply(403,'Google 계정으로 로그인해 주세요.');
@@ -97,7 +107,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
     if(req.url==='/home-cam/api/logout' && req.method==='POST'){
       if(req.headers.origin!==origin)return reply(403,'Forbidden');
       const token=/\bhc_session=([a-f0-9]{64})/.exec(req.headers.cookie||'')?.[1];sessions.delete(token);
-      if(viewer?.sessionToken===token)viewer.close(1000,'logout');
+      for(const room of rooms.values())room.logout(token);
       return reply(200,'ok','text/plain',{'Set-Cookie':'hc_session=; HttpOnly; SameSite=Strict; Secure; Path=/home-cam/; Max-Age=0'});
     }
     if(req.method!=='GET')return reply(405,'Method not allowed');
@@ -114,10 +124,14 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
   server.requestTimeout=15000;
   server.headersTimeout=10000;
   const wss=new WebSocketServer({noServer:true,maxPayload:262144});
-  server.on('upgrade',(req,socket,head)=>{
-    const role=req.url==='/home-cam/ws/camera'?'camera':req.url==='/home-cam/ws/viewer'?'viewer':null;
-    const allowed=role==='camera'?equal(req.headers.authorization,'Bearer '+cameraToken):role==='viewer' && req.headers.origin===origin && authenticated(req);
-    if(!allowed){socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');return;}
+  function makeRoom(device){
+    let camera=null,viewer=null,relayViewer=null,cameraCapturing=false,diagnostics={};
+    return {
+      device,
+      summary(){return {id:device.id,name:device.name,online:!!camera,capturing:cameraCapturing};},
+      snapshot(){return {cameraOnline:!!camera,viewerOnline:!!viewer,cameraCapturing,...diagnostics};},
+      logout(token){if(viewer?.sessionToken===token)viewer.close(1000,'logout');},
+      accept(req,socket,head,role){
     if((role==='camera' && camera)||(role==='viewer' && viewer)){socket.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n');return;}
     wss.handleUpgrade(req,socket,head,ws=>{
       ws.alive=true;ws.on('pong',()=>ws.alive=true);
@@ -129,7 +143,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
         ws.sessionToken=/\bhc_session=([a-f0-9]{64})/.exec(req.headers.cookie||'')?.[1];
         ws.expiryTimer=setTimeout(()=>ws.close(1008,'session expired'),sessions.get(ws.sessionToken)-Date.now());
       }
-      send(viewer,{type:'camera',online:!!camera});
+      send(viewer,{type:'camera',online:!!camera,id:device.id});
       if(camera && viewer)send(camera,{type:'viewer-ready'});
       let count=0,windowStart=Date.now();
       ws.on('message',(raw,isBinary)=>{
@@ -189,6 +203,18 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
         if(role==='viewer' && viewer===ws){relayViewer=null;viewer=null;send(camera,{type:'viewer-left'});}
       });
     });
+      }
+    };
+  }
+  server.on('upgrade',(req,socket,head)=>{
+    const url=new URL(req.url,'http://localhost');
+    const role=url.pathname==='/home-cam/ws/camera'?'camera':url.pathname==='/home-cam/ws/viewer'?'viewer':null;
+    const cameraRoom=role==='camera'?[...rooms.values()].find(room=>equal(req.headers.authorization,'Bearer '+room.device.token)):null;
+    const allowed=role==='camera'?!!cameraRoom:role==='viewer' && req.headers.origin===origin && authenticated(req);
+    if(!allowed){socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');return;}
+    const room=role==='camera'?cameraRoom:rooms.get(url.searchParams.get('camera')||'tablet');
+    if(!room){socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');return;}
+    room.accept(req,socket,head,role);
   });
   const heartbeat=setInterval(()=>{for(const ws of wss.clients){if(!ws.alive){ws.terminate();continue;}ws.alive=false;ws.ping();}},30000);
   server.on('close',()=>{clearInterval(heartbeat);for(const ws of wss.clients)ws.terminate();wss.close();});
@@ -196,6 +222,6 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   const app=createApp({cameraToken:process.env.HOME_CAM_CAMERA_TOKEN,viewerPassword:process.env.HOME_CAM_VIEWER_PASSWORD,origin:process.env.HOME_CAM_ORIGIN,secure:process.env.HOME_CAM_DEV!=='1',trustProxy:process.env.HOME_CAM_TRUST_PROXY==='1',
-    googleClientId:process.env.HOME_CAM_GOOGLE_CLIENT_ID||'',googleAllowedEmails:(process.env.HOME_CAM_GOOGLE_ALLOWED_EMAILS||'').split(','),passwordEnabled:process.env.HOME_CAM_PASSWORD_LOGIN_ENABLED!=='false'});
+    googleClientId:process.env.HOME_CAM_GOOGLE_CLIENT_ID||'',googleAllowedEmails:(process.env.HOME_CAM_GOOGLE_ALLOWED_EMAILS||'').split(','),passwordEnabled:process.env.HOME_CAM_PASSWORD_LOGIN_ENABLED!=='false',additionalCameras:JSON.parse(process.env.HOME_CAM_ADDITIONAL_CAMERAS||'[]')});
   app.listen(Number(process.env.PORT||8660),'127.0.0.1',()=>console.log('Home Cam on loopback :'+(process.env.PORT||8660)));
 }
