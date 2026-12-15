@@ -32,6 +32,12 @@ test('two camera devices have isolated control, video, and capture state',{timeo
     return ws;
   }
   const tabletViewer=await viewer('tablet',tablet),foldViewer=await viewer('fold5',fold);
+  const switchCommand=once(fold,'message');
+  foldViewer.send(JSON.stringify({type:'set-facing',facing:'front'}));
+  assert.deepEqual(JSON.parse((await switchCommand)[0]),{type:'set-facing',facing:'front'});
+  const facingState=once(foldViewer,'message');
+  fold.send(JSON.stringify({type:'camera-state',capturing:true,facing:'front'}));
+  assert.equal(JSON.parse((await facingState)[0]).facing,'front');
   const tabletFrame=Buffer.from([0,255,216,1,255,217]),foldFrame=Buffer.from([1,255,216,2,255,217]);
   const tabletImage=once(tabletViewer,'message'),foldImage=once(foldViewer,'message');
   tablet.send(tabletFrame);fold.send(foldFrame);

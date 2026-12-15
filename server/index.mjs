@@ -166,11 +166,16 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
           relayViewer=ws;diagnostics.mode='relay';diagnostics.relayFrames=0;
           send(ws,{type:'relay',active:true});send(camera,{type:'relay-start'});return;
         }
+        if(role==='viewer' && data.type==='set-facing'){
+          if(!['front','back'].includes(data.facing))return ws.close(1008,'invalid facing');
+          if(relayViewer===ws && camera)send(camera,{type:'set-facing',facing:data.facing});
+          return;
+        }
         if(role==='camera' && data.type==='camera-error'){
           send(viewer,{type:'camera-error',error:'카메라를 시작할 수 없습니다. 탭의 원격 대기 상태를 확인하세요.'});return;
         }
         if(role==='camera' && data.type==='camera-state' && typeof data.capturing==='boolean'){
-          cameraCapturing=data.capturing;send(viewer,{type:'camera-state',capturing:cameraCapturing});return;
+          cameraCapturing=data.capturing;send(viewer,{type:'camera-state',capturing:cameraCapturing,...(['front','back'].includes(data.facing)?{facing:data.facing}:{})});return;
         }
         if(role==='viewer' && data.type==='diagnostic'){
           const allowed=['connectionState','iceConnectionState','iceGatheringState','signalingState','localCandidates','remoteCandidates','candidatePairs','framesDecoded','error','localNetworkPermission'];

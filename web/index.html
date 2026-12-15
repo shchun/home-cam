@@ -5,6 +5,7 @@
 <div id="google-login" hidden><p>허용된 Google 계정으로 로그인하세요.</p><div id="google-button"></div></div>
 <form id="login" hidden><label for="password">시청 비밀번호</label><div><input id="password" type="password" autocomplete="current-password" required minlength="12"><button>카메라 보기</button></div></form>
 <div id="camera-controls" hidden><label for="camera-select">카메라 선택</label><select id="camera-select" aria-label="카메라 선택"></select></div>
+<label for="facing-select">렌즈 선택</label><select id="facing-select" aria-label="렌즈 선택" disabled><option value="back">후면 카메라</option><option value="front">전면 카메라</option></select>
 <section id="screen"><canvas id="relay" hidden></canvas><p id="placeholder">집의 카메라 연결을 기다리고 있습니다.</p></section>
 <p id="frame-time" class="note" aria-live="off">아직 수신된 영상이 없습니다.</p>
 <footer><button id="fullscreen" type="button">전체 화면</button><button id="reconnect" type="button">다시 연결</button><button id="logout" type="button">시청 종료</button></footer>

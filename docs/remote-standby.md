@@ -53,3 +53,11 @@ title: 원격 대기와 자동 촬영
 
 - [Android camera foreground service 제약](https://developer.android.com/develop/background-work/services/fgs/service-types#camera)
 - [백그라운드 시작 및 while-in-use 권한](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
+# 전면·후면 원격 전환 (2026-12-16)
+
+Android 0.3.0부터 웹의 **렌즈 선택**으로 전면/후면을 전환합니다. Google 인증된 현재 시청 연결에서 선택한 기기에만 명령을 보냅니다. 전환할 때 기존 카메라를 닫고 선택한 카메라를 열며, 선택은 단말에 저장됩니다. 시청 종료 시 촬영을 멈추는 동작은 동일합니다. 이전 APK에서는 선택 메뉴가 비활성화됩니다.
+
+폴드5에 0.3.0 설치 및 원격 대기를 적용했고, 실제 VM을 통해 후면→전면 상태 응답과 전환 후 JPEG 수신을 확인했습니다. 현재 폴드5 기본 선택은 전면입니다. 갤럭시탭은 잠금 상태여서 기존 앱/원격 대기를 유지했습니다. 탭은 잠금 해제 후 APK 업데이트와 원격 대기를 다시 켜야 전환할 수 있습니다.
+
+검증: Android assembleDebug/lintDebug, 서버 14개 테스트, 브라우저의 렌즈 선택/응답 및 기존 재연결 테스트 통과. 실제 카메라 검증 이미지는 공개 저장소에 포함하지 않습니다.
+

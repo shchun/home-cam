@@ -28,10 +28,12 @@ try{
   socket.on('message',raw=>{
    const message=JSON.parse(raw.toString());
    if(message.type==='relay-start'){
+    socket.send(JSON.stringify({type:'camera-state',capturing:true,facing:'back'}));
     starts[device.id]=(starts[device.id]||0)+1;
     timer=setInterval(()=>{if(socket.readyState===WebSocket.OPEN && !paused.has(device.id))socket.send(frame);},100);timers.add(timer);
    }
    if(message.type==='viewer-left'){stops[device.id]=(stops[device.id]||0)+1;clearInterval(timer);}
+   if(message.type==='set-facing')socket.send(JSON.stringify({type:'camera-state',capturing:true,facing:message.facing}));
   });
  }
  await page.clock.install();
@@ -48,6 +50,8 @@ try{
   const pixel=c.getContext('2d').getImageData(0,0,1,1).data;return pixel[2]>200 && pixel[0]<30;
  });
  assert.equal(stops.tablet,1);assert.equal(starts.fold5,1);
+ await page.locator('#facing-select').selectOption('front');
+ await page.waitForFunction(()=>!document.querySelector('#facing-select').disabled && document.querySelector('#facing-select').value==='front');
  assert.match(await page.locator('#frame-time').innerText(),/마지막 수신/);
  paused.add('fold5');
  await new Promise(resolve=>setTimeout(resolve,200));

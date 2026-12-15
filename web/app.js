@@ -9,6 +9,7 @@ function showLogin(){ $('login').hidden=!authConfig.passwordEnabled;$('google-lo
 function hideLogin(){ $('login').hidden=true;$('google-login').hidden=true; }
 function clearImage(){relayMode=false;frames=0;lastFrameAt=0;streamStartedAt=0;$('relay').hidden=true;$('placeholder').hidden=false;$('placeholder').textContent='집의 카메라 연결을 기다리고 있습니다.';$('frame-time').textContent='아직 수신된 영상이 없습니다.';}
 function close(){
+  $('facing-select').disabled=true;
   generation++;clearTimeout(retryTimer);clearInterval(healthTimer);
   const old=socket;socket=null;old?.close();clearImage();
 }
@@ -75,6 +76,7 @@ async function connect(){
       relayMode=true;streamStartedAt=Date.now();status('원격 카메라 시작 중');
     }
     if(data.type==='camera-state'){
+      if(['front','back'].includes(data.facing)){$('facing-select').value=data.facing;$('facing-select').disabled=false;}
       const option=[...$('camera-select').options].find(option=>option.value===selectedCamera);
       if(option)option.textContent=option.dataset.name+(data.capturing?' · 촬영 중':' · 원격 대기');
     }
@@ -132,6 +134,11 @@ $('logout').onclick=async()=>{
   window.google?.accounts?.id?.disableAutoSelect();
   if(authConfig.googleEnabled){location.reload();return;}
   showLogin();
+};
+$('facing-select').onchange=()=>{
+  if(socket?.readyState!==WebSocket.OPEN || !relayMode)return;
+  $('facing-select').disabled=true;status('카메라 전환 중');
+  socket.send(JSON.stringify({type:'set-facing',facing:$('facing-select').value}));
 };
 $('reconnect').onclick=()=>{wantViewing=true;connect();};
 $('camera-select').onchange=()=>{selectedCamera=$('camera-select').value;localStorage.setItem('hc_camera',selectedCamera);connect();};

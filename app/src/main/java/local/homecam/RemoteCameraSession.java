@@ -22,6 +22,7 @@ final class RemoteCameraSession implements AutoCloseable {
     private volatile boolean closed;
     private volatile VideoSink preview;
     private volatile boolean capturing;
+    private String facing;
     private CameraVideoCapturer capturer;
     private SurfaceTextureHelper helper;
     private int reconnectAttempt;
@@ -29,6 +30,7 @@ final class RemoteCameraSession implements AutoCloseable {
 
     RemoteCameraSession(Context context,URI endpoint,String secret,Consumer<String> status){
         this.context=context.getApplicationContext();this.endpoint=endpoint;this.secret=secret;this.status=status;
+        facing=this.context.getSharedPreferences("camera",Context.MODE_PRIVATE).getString("facing","back");
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(this.context).createInitializationOptions());
         egl=EglBase.create();
         jpeg=new JpegRelay(bytes->{
@@ -60,6 +62,14 @@ final class RemoteCameraSession implements AutoCloseable {
                     JSONObject message=new JSONObject(text);
                     switch(message.getString("type")){
                         case "relay-start": startCapture();break;
+                        case "set-facing":
+                            String requested=message.optString("facing");
+                            if((requested.equals("front") || requested.equals("back")) && !requested.equals(facing)){
+                                boolean active=capturer!=null;stopCapture();facing=requested;
+                                context.getSharedPreferences("camera",Context.MODE_PRIVATE).edit().putString("facing",facing).apply();
+                                if(active)startCapture();else reportCaptureState();
+                            }else reportCaptureState();
+                            break;
                         case "viewer-left": stopCapture();status.accept("원격 대기 · 시청자 없음 · 카메라 꺼짐");break;
                     }
                 }catch(JSONException e){status.accept("서버 응답 오류");}
@@ -86,7 +96,7 @@ final class RemoteCameraSession implements AutoCloseable {
         final int generation=++captureGeneration;
         status.accept("시청자 접속 · 카메라 시작 중");
         CameraEnumerator cameras=new Camera2Enumerator(context);
-        for(String name:cameras.getDeviceNames())if(cameras.isBackFacing(name)){
+        for(String name:cameras.getDeviceNames())if(facing.equals("front")?cameras.isFrontFacing(name):cameras.isBackFacing(name)){
             capturer=cameras.createCapturer(name,new CameraVideoCapturer.CameraEventsHandler(){
                 public void onCameraError(String error){if(generation==captureGeneration)captureFailed("카메라 오류: "+error);}
                 public void onCameraDisconnected(){if(generation==captureGeneration)captureFailed("카메라 연결 종료");}
@@ -97,7 +107,7 @@ final class RemoteCameraSession implements AutoCloseable {
             });
             break;
         }
-        if(capturer==null)throw new IllegalStateException("후면 카메라가 없습니다.");
+        if(capturer==null)throw new IllegalStateException("선택한 카메라가 없습니다.");
         helper=SurfaceTextureHelper.create("HomeCamRemoteCapture",egl.getEglBaseContext());
         capturer.initialize(helper,context,new CapturerObserver(){
             public void onCapturerStarted(boolean success){if(!success && generation==captureGeneration)captureFailed("카메라를 시작할 수 없습니다.");}
@@ -129,7 +139,7 @@ final class RemoteCameraSession implements AutoCloseable {
     }
     private void reportCaptureState(){
         WebSocket current=socket;
-        if(!closed && current!=null)try{current.send(new JSONObject().put("type","camera-state").put("capturing",capturing).toString());}
+        if(!closed && current!=null)try{current.send(new JSONObject().put("type","camera-state").put("capturing",capturing).put("facing",facing).toString());}
         catch(JSONException ignored){}
     }
     @Override public void close(){
