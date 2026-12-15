@@ -15,6 +15,8 @@ for key,value in config.items():
     if '\n' in value or '\r' in value:raise ValueError('Invalid environment value')
     lines=[line for line in lines if not line.startswith(key+'=')]
     lines.append(key+'='+value)
+if config['HOME_CAM_PASSWORD_LOGIN_ENABLED']=='false':
+    lines=[line for line in lines if not line.startswith('HOME_CAM_VIEWER_PASSWORD=')]
 def run(*args):subprocess.run(args,check=True,stdout=subprocess.DEVNULL)
 def replace(tag):
     subprocess.run(['docker','rm','-f','home-cam'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
@@ -27,8 +29,8 @@ try:
     for attempt in range(15):
         try:
             result=json.load(urllib.request.urlopen('http://127.0.0.1:8660/home-cam/api/auth-config',timeout=2))
-            if result.get('googleEnabled') and result.get('googleClientId')==config['HOME_CAM_GOOGLE_CLIENT_ID']:
-                print('Google login enabled; password fallback retained')
+            if result.get('googleEnabled') and result.get('googleClientId')==config['HOME_CAM_GOOGLE_CLIENT_ID'] and result.get('passwordEnabled')==(config['HOME_CAM_PASSWORD_LOGIN_ENABLED']!='false'):
+                print('Google login enabled; password login '+('disabled' if not result['passwordEnabled'] else 'enabled'))
                 break
         except Exception:pass
         time.sleep(1)

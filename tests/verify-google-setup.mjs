@@ -12,8 +12,10 @@ try{
   await page.goto(env.HOME_CAM_ORIGIN+'/home-cam/');
   const frame=page.frameLocator('iframe[src*="accounts.google.com/gsi/button"]');
   await frame.getByRole('button').first().waitFor({state:'visible',timeout:30000});
+  const passwordFormHidden=await page.locator('#login').isHidden();
+  if(!config.passwordEnabled && !passwordFormHidden)throw Error('Password form is visible despite being disabled');
   await page.screenshot({path:'artifacts/google-login-page.png'});
-  const result={googleEnabled:config.googleEnabled,buttonVisible:true,
+  const result={googleEnabled:config.googleEnabled,passwordEnabled:config.passwordEnabled,passwordFormHidden,buttonVisible:true,
     actualAccountLogin:'requires owner interaction',errors};
   writeFileSync('artifacts/google-setup-result.json',JSON.stringify(result,null,2));
   console.log(JSON.stringify(result,null,2));

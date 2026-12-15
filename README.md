@@ -1,6 +1,6 @@
 # 홈캠 프로젝트
 
-Google account login is enabled in production with a configured web client and server-side account allowlist. See [the setup guide](docs/google-login.md). Password login remains as a transition fallback while the owner confirms actual Google login and camera viewing.
+Production viewing uses Google account login with a server-side account allowlist. The owner confirmed Google login and camera viewing. Password login is disabled and the retired viewer password was removed from the runtime configuration. See [the setup guide](docs/google-login.md).
 
 ## Current behavior: v0.2 remote standby
 

@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 let socket,generation=0,retryTimer,retryAttempt=0,relayMode=false,rendering=false,frames=0;
-let authConfig={googleEnabled:false,passwordEnabled:true};
+let authConfig={googleEnabled:false,passwordEnabled:false};
 const status=text=>$('status').textContent=text;
 function showLogin(){ $('login').hidden=!authConfig.passwordEnabled;$('google-login').hidden=!authConfig.googleEnabled; }
 function hideLogin(){ $('login').hidden=true;$('google-login').hidden=true; }
