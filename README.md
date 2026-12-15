@@ -43,3 +43,13 @@ With the APK already capturing and local .env configured, run node tests/verify-
 Optionally set HOME_CAM_ADB_SERIAL to the authorized camera device serial to also verify stop/restart and background/return behavior. Do not run this option while another task is using that device.
 
 - [서비스 주소와 배포 구조](docs/deployment.md)
+
+## Compatibility mode
+
+If direct WebRTC fails on the viewing device, sign in and select **호환 모드로 보기**. The APK then sends bounded JPEG frames (up to 5fps) over authenticated WSS through the user's VM. The browser renders them on a canvas; local camera preview continues.
+
+Relay mode requires camera and viewer to have the same proxy-verified network exit address. Production requires HOME_CAM_TRUST_PROXY=1 and Caddy connecting over loopback. Do not expose the Node service directly or trust arbitrary forwarding headers.
+
+VM relay uses server bandwidth and terminates TLS on the VM, where frame contents are accessible. Frames are kept in memory and no recording files are created. Encoding and forwarding stop when the viewer logs out or disconnects.
+
+Run node tests/verify-relay.mjs for a real-camera relay smoke test.

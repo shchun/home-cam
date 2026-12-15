@@ -3,7 +3,7 @@
 <main><header><span>HOME CAM</span><span id="status" role="status" aria-live="polite">로그인 필요</span></header>
 <h1>집 안의 작은 창</h1><p>카메라 단말과 같은 Wi-Fi에서 연결하세요.</p>
 <form id="login"><label for="password">시청 비밀번호</label><div><input id="password" type="password" autocomplete="current-password" required minlength="12"><button>연결</button></div></form>
-<section id="screen"><video id="video" autoplay playsinline muted></video><p id="placeholder">카메라 영상을 기다리고 있습니다.</p></section>
-<footer><button id="fullscreen" type="button">전체 화면</button><button id="reconnect" type="button">다시 연결</button><button id="logout" type="button">로그아웃</button></footer>
-<p class="note">영상은 단말과 브라우저 사이에서 암호화되어 직접 전송됩니다. 녹화와 소리는 지원하지 않습니다.</p>
+<section id="screen"><video id="video" autoplay playsinline muted></video><canvas id="relay" hidden></canvas><p id="placeholder">카메라 영상을 기다리고 있습니다.</p></section>
+<footer><button id="fullscreen" type="button">전체 화면</button><button id="reconnect" type="button">다시 연결</button><button id="compatible" type="button">호환 모드로 보기</button><button id="logout" type="button">로그아웃</button></footer>
+<p class="note">기본 모드는 기기 사이에서 직접 전송합니다. 연결이 안 되면 ‘호환 모드로 보기’를 선택하세요. 호환 모드는 영상이 사용자 VM을 경유하며 서버 트래픽을 사용합니다. 두 기기의 외부 IP가 같을 때만 연결됩니다. 녹화와 소리는 지원하지 않습니다.</p>
 </main><script src="./app.js" type="module"></script></html>

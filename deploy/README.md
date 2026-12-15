@@ -41,3 +41,9 @@ homecam.precipi.com {
 Set HOME_CAM_ORIGIN=https://homecam.precipi.com. Route53 maps this hostname to the existing VM; Caddy serves both sites on 443. No new public service port is required.
 
 deploy/isolate-origin.py documents the guarded migration for the current VM. Keep the original chat host configuration and authentication intact.
+
+## Relay configuration
+
+HOME_CAM_TRUST_PROXY=1 enables forwarding-header trust only for a loopback connection from Caddy. Caddy's default reverse_proxy behavior discards untrusted incoming X-Forwarded-For values and supplies the actual client address. Do not add untrusted proxy ranges to Caddy or publish the Node port directly.
+
+Relay selection requires matching camera/viewer client addresses. Missing, malformed or multiple forwarded addresses are rejected. TLS is terminated on the user's VM; relay media uses the VM's data transfer quota.

@@ -113,3 +113,23 @@ VM은 로그인과 SDP/ICE 연결 정보만 중계한다. 실제 영상은 단�
 - [Android 로컬 네트워크 권한](https://developer.android.com/privacy-and-security/local-network-permission)
 - [Android WebRTC 바이너리 배포판](https://github.com/webrtc-sdk/android)
 - [GitHub Pages 게시 소스](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+## 호환 모드: 인증된 VM 경유 영상
+
+갤럭시 Chrome에서 같은 Wi-Fi의 직접 WebRTC 연결이 성립하지 않는 경우를 위해, 웹에서 명시적으로 선택하는 호환 모드를 추가했다.
+
+| 항목 | 사양 |
+|---|---|
+| 시작 | 로그인 후 ‘호환 모드로 보기’ 버튼 |
+| 전송 | APK → WSS → 사용자 VM → WSS → 브라우저 canvas |
+| 영상 | JPEG 연속 프레임, 640×480 캡처 기준, 최대 약 5fps |
+| 회전 | 프레임의 방향 정보를 브라우저에서 적용 |
+| 인증 | 기존 카메라 토큰 및 시청 세션 사용 |
+| 네트워크 제한 | Caddy가 확인한 두 접속의 외부 IP가 같아야 중계 허용 |
+| 버퍼 | 단말과 VM에서 전송 대기량이 많으면 프레임을 버려 최신 영상 우선 |
+| 종료 | 로그아웃·시청 연결 종료 시 JPEG 인코딩 및 중계 중지 |
+| 저장 | 앱·VM에서 영상 파일을 생성하지 않음 |
+
+호환 모드는 영상을 VM이 받아 전달하므로 기존 ‘VM은 연결 정보만 중계’ 구조의 예외다. 전송 구간은 각각 TLS로 암호화되지만 VM에서는 JPEG 프레임 내용에 접근할 수 있다. 기본 WebRTC와 달리 VM의 네트워크 트래픽이 추가로 사용된다.
+
+외부 IP 일치는 가정용 공유기에서 같은 인터넷 출구인지 확인하는 제한이며, 같은 SSID나 동일 물리 Wi-Fi를 증명하지는 않는다. VPN·모바일 데이터·서로 다른 출구를 사용하는 경우 호환 모드가 거부될 수 있다. 공개 외부 시청 기능은 별도 제공하지 않는다.

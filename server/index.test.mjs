@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { createApp } from './index.mjs';
-import { localCandidate, localSdp } from './policy.mjs';
+import { localCandidate, localSdp, clientAddress } from './policy.mjs';
 
 test('only private LAN and mDNS host candidates are forwarded',()=>{
   for(const ip of ['192.168.0.10','10.0.0.5','172.16.1.1','172.31.255.2','browser-123.local'])
@@ -12,6 +12,54 @@ test('only private LAN and mDNS host candidates are forwarded',()=>{
     assert.equal(localCandidate('candidate:1 1 udp 1 '+ip+' 5000 typ host'),false,ip);
   assert.equal(localCandidate('candidate:1 1 udp 1 192.168.1.1 5000 typ srflx'),false);
   assert.equal(localSdp('v=0\r\na=candidate:1 1 udp 1 8.8.8.8 1 typ host\r\na=candidate:2 1 udp 1 10.1.1.1 2 typ host\r\n').includes('8.8.8.8'),false);
+});
+
+test('client address trusts only a loopback proxy with one validated forwarded address',()=>{
+  const request=(remote,forwarded)=>({socket:{remoteAddress:remote},headers:{'x-forwarded-for':forwarded}});
+  assert.equal(clientAddress(request('127.0.0.1','198.51.100.1'),true),'198.51.100.1');
+  assert.equal(clientAddress(request('127.0.0.1','198.51.100.1, 198.51.100.2'),true),null);
+  assert.equal(clientAddress(request('127.0.0.1',undefined),true),null);
+  assert.equal(clientAddress(request('198.51.100.2','198.51.100.1'),true),'198.51.100.2');
+  assert.equal(clientAddress(request('127.0.0.1','198.51.100.1'),false),'127.0.0.1');
+});
+
+async function relayPair(t,viewerAddress='198.51.100.1'){
+  const origin='http://viewer.example',secret='camera-secret-at-least-24-characters';
+  const app=createApp({cameraToken:secret,viewerPassword:'viewer-password-12',origin,secure:false,trustProxy:true});
+  app.listen(0,'127.0.0.1');await once(app,'listening');
+  const base='http://127.0.0.1:'+app.address().port,wsbase=base.replace('http','ws');
+  const sockets=[];t.after(()=>{for(const s of sockets)s.terminate();app.close();});
+  const auth=await fetch(base+'/home-cam/api/login',{method:'POST',headers:{Origin:origin},body:JSON.stringify({password:'viewer-password-12'})});
+  const cookie=auth.headers.get('set-cookie').split(';')[0];
+  const camera=new WebSocket(wsbase+'/home-cam/ws/camera',{headers:{Authorization:'Bearer '+secret,'X-Forwarded-For':'198.51.100.1'}});
+  sockets.push(camera);await once(camera,'open');
+  const ready=once(camera,'message');
+  const viewer=new WebSocket(wsbase+'/home-cam/ws/viewer',{origin,headers:{Cookie:cookie,'X-Forwarded-For':viewerAddress}});
+  sockets.push(viewer);const online=once(viewer,'message');await once(viewer,'open');await online;await ready;
+  return {app,base,camera,viewer,cookie,origin};
+}
+
+test('relay sends camera frames only after viewer selection, and logout stops it',async t=>{
+  const {base,camera,viewer,cookie,origin}=await relayPair(t);
+  const frame=Buffer.from([1,255,216,255,217]);
+  const before=once(viewer,'message');
+  camera.send(frame);camera.send(JSON.stringify({type:'offer',sdp:'v=0'}));
+  assert.equal(JSON.parse((await before)[0]).type,'offer');
+  const enabled=once(viewer,'message'),start=once(camera,'message');
+  viewer.send(JSON.stringify({type:'relay-start'}));
+  assert.equal(JSON.parse((await enabled)[0]).active,true);
+  assert.equal(JSON.parse((await start)[0]).type,'relay-start');
+  const received=once(viewer,'message');camera.send(frame);
+  const [data,isBinary]=await received;assert.equal(isBinary,true);assert.deepEqual(data,frame);
+  const closed=once(viewer,'close'),left=once(camera,'message');
+  await fetch(base+'/home-cam/api/logout',{method:'POST',headers:{Origin:origin,Cookie:cookie}});
+  await closed;assert.equal(JSON.parse((await left)[0]).type,'viewer-left');
+});
+
+test('relay rejects viewers using a different network exit address',async t=>{
+  const {viewer}=await relayPair(t,'198.51.100.2');
+  const response=once(viewer,'message');viewer.send(JSON.stringify({type:'relay-start'}));
+  const result=JSON.parse((await response)[0]);assert.equal(result.active,false);assert.match(result.error,/같은 네트워크/);
 });
 
 test('login, authenticated signaling, role checks, logout revocation',async t=>{

@@ -11,3 +11,14 @@ export function localCandidate(value) {
 export function localSdp(sdp) {
   return sdp.split(/\r?\n/).filter(line=>!line.startsWith('a=candidate:') || localCandidate(line.slice(2))).join('\r\n');
 }
+import { isIP } from 'node:net';
+
+export function clientAddress(req, trustProxy=false) {
+  const remote=(req.socket.remoteAddress||'').replace(/^::ffff:/,'');
+  if(trustProxy && (remote==='127.0.0.1' || remote==='::1')) {
+    const forwarded=req.headers['x-forwarded-for'];
+    return typeof forwarded==='string' && isIP(forwarded.trim()) ? forwarded.trim() : null;
+  }
+  return isIP(remote) ? remote : null;
+}
+

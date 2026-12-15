@@ -21,6 +21,7 @@ final class RtcCamera implements AutoCloseable {
     private SurfaceTextureHelper helper;
     private VideoSource source;
     private VideoTrack track;
+    private final JpegRelay jpeg;
     private PeerConnection peer;
     private WebSocket socket;
     private volatile boolean closed;
@@ -31,6 +32,10 @@ final class RtcCamera implements AutoCloseable {
     private final List<IceCandidate> pending=new ArrayList<>();
     RtcCamera(Context context,SurfaceViewRenderer preview,Consumer<String> status){
         this.context=context;this.status=status;this.preview=preview;
+        jpeg=new JpegRelay(bytes->{
+            WebSocket ws=socket;
+            if(!closed && ws!=null && ws.queueSize()<262144)ws.send(okio.ByteString.of(bytes));
+        });
         egl=EglBase.create();preview.init(egl.getEglBaseContext(),null);preview.setMirror(false);
         preview.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT);
     }
@@ -53,7 +58,7 @@ final class RtcCamera implements AutoCloseable {
             helper=SurfaceTextureHelper.create("HomeCamCapture",egl.getEglBaseContext());
             capturer.initialize(helper,context,source.getCapturerObserver());
             capturer.startCapture(640,480,15);
-            track=factory.createVideoTrack("homecam-video",source);track.addSink(preview);
+            track=factory.createVideoTrack("homecam-video",source);track.addSink(preview);track.addSink(jpeg);
             String url="wss://"+uri.getRawAuthority()+"/home-cam/ws/camera";
             socket=client.newWebSocket(new Request.Builder().url(url).header("Authorization","Bearer "+secret).build(),new WebSocketListener(){
                 @Override public void onOpen(WebSocket ws,Response response){if(closed){ws.close(1000,"stopped");return;}status.accept("촬영 중 · 웹 뷰어 연결 대기");}
@@ -67,8 +72,9 @@ final class RtcCamera implements AutoCloseable {
         try{
             JSONObject data=new JSONObject(text);
             switch(data.getString("type")){
-                case "viewer-ready": offer();break;
-                case "viewer-left": resetPeer();status.accept("촬영 중 · 웹 뷰어 연결 대기");break;
+                case "viewer-ready": jpeg.setEnabled(false);offer();break;
+                case "relay-start": resetPeer();jpeg.setEnabled(true);status.accept("호환 모드 전송 중 · 영상이 VM을 경유합니다.");break;
+                case "viewer-left": jpeg.setEnabled(false);resetPeer();status.accept("촬영 중 · 웹 뷰어 연결 대기");break;
                 case "answer":
                     if(peer==null)break;
                     final PeerConnection current=peer;
@@ -156,11 +162,12 @@ final class RtcCamera implements AutoCloseable {
     private void resetPeer(){connectionGeneration++;offerSent=false;gatheredCandidates.clear();if(peer!=null){peer.close();peer.dispose();peer=null;}remoteSet=false;pending.clear();}
     @Override public void close(){
         if(closed)return;closed=true;
+        jpeg.close();
         if(socket!=null){socket.close(1000,"stopped");socket=null;}
         executor.execute(()->{
             resetPeer();
             if(capturer!=null){try{capturer.stopCapture();}catch(InterruptedException e){Thread.currentThread().interrupt();}capturer.dispose();}
-            if(track!=null){track.removeSink(preview);track.dispose();}
+            if(track!=null){track.removeSink(jpeg);track.removeSink(preview);track.dispose();}
             if(source!=null)source.dispose();
             if(helper!=null)helper.dispose();
             if(factory!=null)factory.dispose();
