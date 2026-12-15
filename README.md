@@ -1,5 +1,7 @@
 # 홈캠 프로젝트
 
+Google account login integration is prepared and gated by configuration. See [the setup guide](docs/google-login.md). Production password login remains available until a real Google web client ID and allowed accounts are configured and verified.
+
 ## Current behavior: v0.2 remote standby
 
 Enable **원격 대기 켜기** once while the tablet app is visible. A camera foreground service keeps the control connection and status notification. The camera stays closed while idle. Authenticated web viewing automatically opens the rear camera through server relay; logout or viewer disconnect closes it.

@@ -1,1 +1,1 @@
-{"name":"home-cam","private":true,"type":"module","scripts":{"start":"node server/index.mjs","test":"node --test server/*.test.mjs"},"dependencies":{"ws":"8.23.2"},"devDependencies":{"@playwright/test":"^1.66.0"}}
+{"name":"home-cam","private":true,"type":"module","scripts":{"start":"node server/index.mjs","test":"node --test server/*.test.mjs"},"dependencies":{"google-auth-library":"11.4.1","ws":"8.23.2"},"devDependencies":{"@playwright/test":"^1.66.0"}}

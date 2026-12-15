@@ -1,6 +1,9 @@
 const $=id=>document.getElementById(id);
 let socket,generation=0,retryTimer,retryAttempt=0,relayMode=false,rendering=false,frames=0;
+let authConfig={googleEnabled:false,passwordEnabled:true};
 const status=text=>$('status').textContent=text;
+function showLogin(){ $('login').hidden=!authConfig.passwordEnabled;$('google-login').hidden=!authConfig.googleEnabled; }
+function hideLogin(){ $('login').hidden=true;$('google-login').hidden=true; }
 function clearImage(){relayMode=false;frames=0;$('relay').hidden=true;$('placeholder').hidden=false;}
 function close(){
   generation++;clearTimeout(retryTimer);
@@ -16,17 +19,17 @@ async function connect(){
   try{
     const response=await fetch('./api/session');
     if(current!==generation)return;
-    if(response.status===401){$('login').hidden=false;status('로그인 필요');return;}
+    if(response.status===401){showLogin();status('로그인 필요');return;}
     if(!response.ok){retry(current);return;}
   }catch{retry(current);return;}
   if(current!==generation)return;
   socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/home-cam/ws/viewer');
   const ws=socket;ws.binaryType='arraybuffer';
-  ws.onopen=()=>{if(current!==generation)return;retryAttempt=0;$('login').hidden=true;status('카메라 원격 대기 확인 중');};
+  ws.onopen=()=>{if(current!==generation)return;retryAttempt=0;hideLogin();status('카메라 원격 대기 확인 중');};
   ws.onclose=e=>{
     if(current!==generation)return;
     clearImage();
-    if(e.code===1008){$('login').hidden=false;status('로그인이 만료되었습니다. 다시 로그인하세요.');}
+    if(e.code===1008){showLogin();status('로그인이 만료되었습니다. 다시 로그인하세요.');}
     else retry(current);
   };
   ws.onmessage=event=>{
@@ -74,10 +77,35 @@ $('logout').onclick=async()=>{
   close();
   try{await fetch('./api/logout',{method:'POST'});status('시청 종료 · 카메라 꺼짐');}
   catch{status('시청 연결 종료 · 다시 접속하면 로그인 상태를 확인합니다.');}
-  $('login').hidden=false;
+  window.google?.accounts?.id?.disableAutoSelect();
+  if(authConfig.googleEnabled){location.reload();return;}
+  showLogin();
 };
 $('reconnect').onclick=()=>connect();
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('screen').requestFullscreen();}catch{status('이 브라우저는 전체 화면을 지원하지 않습니다.');}};
 window.addEventListener('pagehide',close);
 window.addEventListener('pageshow',e=>{if(e.persisted)connect();});
-connect();
+async function setupAuth(){
+  try{
+    const response=await fetch('./api/auth-config');
+    if(!response.ok)throw Error('auth config');
+    authConfig=await response.json();showLogin();
+    if(!authConfig.googleEnabled)return;
+    const challengeResponse=await fetch('./api/google-challenge');
+    if(!challengeResponse.ok)throw Error('challenge');
+    const {nonce}=await challengeResponse.json();
+    await new Promise((resolve,reject)=>{
+      const script=document.createElement('script');script.src='https://accounts.google.com/gsi/client';script.async=true;
+      script.onload=resolve;script.onerror=reject;document.head.append(script);
+    });
+    window.google.accounts.id.initialize({client_id:authConfig.googleClientId,nonce,auto_select:false,callback:async({credential})=>{
+      status('Google 계정 확인 중');
+      try{
+        const result=await fetch('./api/google-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({credential})});
+        if(!result.ok){status(await result.text());return;}connect();
+      }catch{status('Google 로그인 연결 실패 · 다시 시도하세요.');}
+    }});
+    window.google.accounts.id.renderButton($('google-button'),{theme:'outline',size:'large',text:'signin_with',shape:'rectangular',locale:'ko'});
+  }catch{if(authConfig.googleEnabled)status('Google 로그인을 불러오지 못했습니다. 새로고침해 주세요.');}
+}
+setupAuth().then(connect);

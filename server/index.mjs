@@ -4,11 +4,18 @@ import { readFile } from 'node:fs/promises';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { WebSocketServer, WebSocket } from 'ws';
 import { pathToFileURL } from 'node:url';
+import { googleVerifier, allowedGoogleAccount } from './google-auth.mjs';
 
 const equal = (a,b) => typeof a==='string' && typeof b==='string' && Buffer.byteLength(a)===Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a),Buffer.from(b));
-export function createApp({cameraToken, viewerPassword, origin, secure=true, trustProxy=false}) {
-  if (!cameraToken || cameraToken.length<24 || !viewerPassword || viewerPassword.length<12 || !origin) throw Error('Strong camera token, viewer password and origin required');
+export function createApp({cameraToken, viewerPassword, origin, secure=true, trustProxy=false,
+  googleClientId='',googleAllowedEmails=[],passwordEnabled=true,verifyGoogleToken}) {
+  const allowedEmails=new Set(googleAllowedEmails.map(email=>email.trim().toLowerCase()).filter(Boolean));
+  const googleEnabled=!!googleClientId;
+  if(googleEnabled && (!googleClientId.endsWith('.apps.googleusercontent.com') || !allowedEmails.size))throw Error('Google client ID and allowed accounts required');
+  if (!cameraToken || cameraToken.length<24 || !origin || (passwordEnabled && (!viewerPassword || viewerPassword.length<12)) || (!passwordEnabled && !googleEnabled)) throw Error('Camera token, origin and a configured login method required');
+  const verifyGoogle=googleEnabled?(verifyGoogleToken||googleVerifier(googleClientId)):null;
   const sessions=new Map(), failures=new Map();
+  const challenges=new Map();
   let camera=null, viewer=null;
   let relayViewer=null;
   let cameraCapturing=false;
@@ -19,12 +26,48 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
     const expires=sessions.get(token);
     if(!expires || expires<Date.now()){sessions.delete(token);return false;} return true;
   };
+  const issueSession=()=>{
+    const now=Date.now();for(const [token,expiry] of sessions)if(expiry<now)sessions.delete(token);
+    if(sessions.size>=100)sessions.delete(sessions.keys().next().value);
+    const token=randomBytes(32).toString('hex');sessions.set(token,now+8*3600000);
+    return 'hc_session='+token+'; HttpOnly; SameSite=Strict; Path=/home-cam/; Max-Age=28800'+(secure?'; Secure':'');
+  };
   const server=http.createServer(async(req,res)=>{
     try {
     const reply=(code,body,type='text/plain; charset=utf-8',extra={})=>{
-      res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",...extra});res.end(body);
+      const googlePolicy=googleEnabled?"script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://accounts.google.com/o/fedcm/;":"script-src 'self'; style-src 'self'; connect-src 'self';";
+      res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','Content-Security-Policy':"default-src 'self'; "+googlePolicy+" media-src 'self' blob:; frame-ancestors 'none'",...(googleEnabled?{'Cross-Origin-Opener-Policy':'same-origin-allow-popups'}:{}),...extra});res.end(body);
     };
     if(req.url==='/health' && req.method==='GET') return reply(200,'ok');
+    if(req.url==='/home-cam/api/auth-config' && req.method==='GET')
+      return reply(200,JSON.stringify({googleEnabled,googleClientId:googleEnabled?googleClientId:null,passwordEnabled}),'application/json');
+    if(req.url==='/home-cam/api/google-challenge' && req.method==='GET'){
+      if(!googleEnabled)return reply(404,'Not configured');
+      const now=Date.now();for(const [nonce,expiry] of challenges)if(expiry<now)challenges.delete(nonce);
+      if(challenges.size>=100)challenges.delete(challenges.keys().next().value);
+      const nonce=randomBytes(32).toString('hex');challenges.set(nonce,now+600000);
+      return reply(200,JSON.stringify({nonce}),'application/json',{'Set-Cookie':'hc_google_nonce='+nonce+'; HttpOnly; SameSite=Strict; Path=/home-cam/api/google-login; Max-Age=600'+(secure?'; Secure':'')});
+    }
+    if(req.url==='/home-cam/api/google-login' && req.method==='POST'){
+      if(!googleEnabled)return reply(404,'Not configured');
+      if(req.headers.origin!==origin)return reply(403,'Forbidden');
+      const now=Date.now(),attempt=failures.get('google');
+      if(attempt?.until>now && attempt.count>=10)return reply(429,'잠시 후 다시 시도하세요.');
+      let body='';for await(const chunk of req){body+=chunk;if(body.length>16384)return reply(413,'Too large');}
+      let credential;try{credential=JSON.parse(body).credential;}catch{return reply(400,'Bad JSON');}
+      const nonce=/\bhc_google_nonce=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
+      if(!nonce || !(challenges.get(nonce)>now))return reply(401,'로그인 화면을 새로고침한 뒤 다시 시도하세요.');
+      let payload;
+      try{if(typeof credential!=='string' || credential.length>16000)throw Error('invalid');payload=await verifyGoogle(credential);}
+      catch{failures.set('google',{count:attempt?.until>now?attempt.count+1:1,until:attempt?.until>now?attempt.until:now+60000});return reply(401,'Google 로그인을 확인할 수 없습니다.');}
+      if(!equal(payload?.nonce,nonce) || !(challenges.get(nonce)>Date.now()))return reply(401,'로그인 요청이 만료되었습니다. 새로고침해 주세요.');
+      if(!allowedGoogleAccount(payload,googleClientId,allowedEmails)){
+        failures.set('google',{count:attempt?.until>now?attempt.count+1:1,until:attempt?.until>now?attempt.until:now+60000});
+        return reply(403,'시청이 허용되지 않은 Google 계정입니다.');
+      }
+      challenges.delete(nonce);failures.delete('google');
+      return reply(200,'ok','text/plain',{'Set-Cookie':[issueSession(),'hc_google_nonce=; HttpOnly; SameSite=Strict; Path=/home-cam/api/google-login; Max-Age=0'+(secure?'; Secure':'')]});
+    }
     if(req.url==='/home-cam/api/session' && req.method==='GET'){
       if(!authenticated(req))return reply(401,'Unauthorized');
       return reply(200,JSON.stringify({authenticated:true,cameraOnline:!!camera}),'application/json');
@@ -34,6 +77,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
       return reply(200,JSON.stringify({cameraOnline:!!camera,viewerOnline:!!viewer,cameraCapturing,...diagnostics}),'application/json');
     }
     if(req.url==='/home-cam/api/login' && req.method==='POST'){
+      if(!passwordEnabled)return reply(403,'Google 계정으로 로그인해 주세요.');
       if(req.headers.origin!==origin) return reply(403,'Forbidden');
       // Deliberately global: client-supplied forwarding headers are not trusted.
       const key='login', now=Date.now();
@@ -48,10 +92,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
         return reply(401,'비밀번호를 확인하세요.');
       }
       failures.delete(key);
-      for(const [token,expiry] of sessions) if(expiry<now)sessions.delete(token);
-      if(sessions.size>=100) sessions.delete(sessions.keys().next().value);
-      const token=randomBytes(32).toString('hex');sessions.set(token,now+8*3600000);
-      return reply(200,'ok','text/plain',{'Set-Cookie': 'hc_session='+token+'; HttpOnly; SameSite=Strict; Path=/home-cam/; Max-Age=28800'+(secure?'; Secure':'')});
+      return reply(200,'ok','text/plain',{'Set-Cookie':issueSession()});
     }
     if(req.url==='/home-cam/api/logout' && req.method==='POST'){
       if(req.headers.origin!==origin)return reply(403,'Forbidden');
@@ -154,6 +195,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
   return server;
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
-  const app=createApp({cameraToken:process.env.HOME_CAM_CAMERA_TOKEN,viewerPassword:process.env.HOME_CAM_VIEWER_PASSWORD,origin:process.env.HOME_CAM_ORIGIN,secure:process.env.HOME_CAM_DEV!=='1',trustProxy:process.env.HOME_CAM_TRUST_PROXY==='1'});
+  const app=createApp({cameraToken:process.env.HOME_CAM_CAMERA_TOKEN,viewerPassword:process.env.HOME_CAM_VIEWER_PASSWORD,origin:process.env.HOME_CAM_ORIGIN,secure:process.env.HOME_CAM_DEV!=='1',trustProxy:process.env.HOME_CAM_TRUST_PROXY==='1',
+    googleClientId:process.env.HOME_CAM_GOOGLE_CLIENT_ID||'',googleAllowedEmails:(process.env.HOME_CAM_GOOGLE_ALLOWED_EMAILS||'').split(','),passwordEnabled:process.env.HOME_CAM_PASSWORD_LOGIN_ENABLED!=='false'});
   app.listen(Number(process.env.PORT||8660),'127.0.0.1',()=>console.log('Home Cam on loopback :'+(process.env.PORT||8660)));
 }
