@@ -1,0 +1,102 @@
+import http from 'node:http';
+import { localCandidate, localSdp } from './policy.mjs';
+import { readFile } from 'node:fs/promises';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { WebSocketServer, WebSocket } from 'ws';
+import { pathToFileURL } from 'node:url';
+
+const equal = (a,b) => typeof a==='string' && typeof b==='string' && Buffer.byteLength(a)===Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a),Buffer.from(b));
+export function createApp({cameraToken, viewerPassword, origin, secure=true}) {
+  if (!cameraToken || cameraToken.length<24 || !viewerPassword || viewerPassword.length<12 || !origin) throw Error('Strong camera token, viewer password and origin required');
+  const sessions=new Map(), failures=new Map();
+  let camera=null, viewer=null;
+  const send=(socket,value) => { if(socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify(value)); };
+  const authenticated=req => {
+    const token=/\bhc_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
+    const expires=sessions.get(token);
+    if(!expires || expires<Date.now()){sessions.delete(token);return false;} return true;
+  };
+  const server=http.createServer(async(req,res)=>{
+    const reply=(code,body,type='text/plain; charset=utf-8',extra={})=>{
+      res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",...extra});res.end(body);
+    };
+    if(req.url==='/health' && req.method==='GET') return reply(200,'ok');
+    if(req.url==='/home-cam/api/login' && req.method==='POST'){
+      if(req.headers.origin!==origin) return reply(403,'Forbidden');
+      // Deliberately global: client-supplied forwarding headers are not trusted.
+      const key='login', now=Date.now();
+      const attempt=failures.get(key);
+      if(attempt && attempt.until>now && attempt.count>=10) return reply(429,'잠시 후 다시 시도하세요.');
+      let body='';let tooLarge=false;
+      for await(const chunk of req){body+=chunk;if(body.length>1024){tooLarge=true;break;}}
+      if(tooLarge) return reply(413,'Too large');
+      let password;try{password=JSON.parse(body).password;}catch{return reply(400,'Bad JSON');}
+      if(!equal(password,viewerPassword)){
+        failures.set(key,{count:attempt?.until>now?attempt.count+1:1,until:attempt?.until>now?attempt.until:now+60000});
+        return reply(401,'비밀번호를 확인하세요.');
+      }
+      failures.delete(key);
+      for(const [token,expiry] of sessions) if(expiry<now)sessions.delete(token);
+      if(sessions.size>=100) sessions.delete(sessions.keys().next().value);
+      const token=randomBytes(32).toString('hex');sessions.set(token,now+8*3600000);
+      return reply(200,'ok','text/plain',{'Set-Cookie': 'hc_session='+token+'; HttpOnly; SameSite=Strict; Path=/home-cam/; Max-Age=28800'+(secure?'; Secure':'')});
+    }
+    if(req.url==='/home-cam/api/logout' && req.method==='POST'){
+      if(req.headers.origin!==origin)return reply(403,'Forbidden');
+      const token=/\bhc_session=([a-f0-9]{64})/.exec(req.headers.cookie||'')?.[1];sessions.delete(token);
+      if(viewer?.sessionToken===token)viewer.close(1000,'logout');
+      return reply(200,'ok','text/plain',{'Set-Cookie':'hc_session=; HttpOnly; SameSite=Strict; Secure; Path=/home-cam/; Max-Age=0'});
+    }
+    if(req.method!=='GET')return reply(405,'Method not allowed');
+    const assets={'/home-cam/':'index.html','/home-cam/app.js':'app.js','/home-cam/style.css':'style.css'};
+    if(req.url==='/home-cam') {res.writeHead(302,{Location:'/home-cam/'});return res.end();}
+    const file=assets[req.url];if(!file)return reply(404,'Not found');
+    try{reply(200,await readFile(new URL('../web/'+file,import.meta.url)),file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html; charset=utf-8');}
+    catch{reply(500,'Asset unavailable');}
+  });
+  const wss=new WebSocketServer({noServer:true,maxPayload:65536});
+  server.on('upgrade',(req,socket,head)=>{
+    const role=req.url==='/home-cam/ws/camera'?'camera':req.url==='/home-cam/ws/viewer'?'viewer':null;
+    const allowed=role==='camera'?equal(req.headers.authorization,'Bearer '+cameraToken):role==='viewer' && req.headers.origin===origin && authenticated(req);
+    if(!allowed){socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');return;}
+    if((role==='camera' && camera)||(role==='viewer' && viewer)){socket.end('HTTP/1.1 409 Conflict\r\nConnection: close\r\n\r\n');return;}
+    wss.handleUpgrade(req,socket,head,ws=>{
+      ws.alive=true;ws.on('pong',()=>ws.alive=true);
+      if(role==='camera')camera=ws;
+      else {
+        viewer=ws;
+        ws.sessionToken=/\bhc_session=([a-f0-9]{64})/.exec(req.headers.cookie||'')?.[1];
+        ws.expiryTimer=setTimeout(()=>ws.close(1008,'session expired'),sessions.get(ws.sessionToken)-Date.now());
+      }
+      send(viewer,{type:'camera',online:!!camera});
+      if(camera && viewer)send(camera,{type:'viewer-ready'});
+      let count=0,windowStart=Date.now();
+      ws.on('message',raw=>{
+        if(Date.now()-windowStart>10000){count=0;windowStart=Date.now();}
+        if(++count>200)return ws.close(1008,'rate limit');
+        let data;try{data=JSON.parse(raw.toString());}catch{return ws.close(1008,'bad JSON');}
+        if(!data || typeof data!=='object')return ws.close(1008,'bad message');
+        if((role==='camera' && data.type==='offer' && typeof data.sdp==='string') ||
+           (role==='viewer' && data.type==='answer' && typeof data.sdp==='string') ||
+           (data.type==='ice' && typeof data.candidate==='string' && typeof data.sdpMLineIndex==='number')){
+          if(data.type==='ice' && !localCandidate(data.candidate))return;
+          if(data.sdp)data.sdp=localSdp(data.sdp);
+          send(role==='camera'?viewer:camera,data);
+        } else ws.close(1008,'invalid signal');
+      });
+      ws.on('error',()=>{});
+      ws.on('close',()=>{
+        clearTimeout(ws.expiryTimer);
+        if(role==='camera' && camera===ws){camera=null;send(viewer,{type:'camera',online:false});}
+        if(role==='viewer' && viewer===ws){viewer=null;send(camera,{type:'viewer-left'});}
+      });
+    });
+  });
+  const heartbeat=setInterval(()=>{for(const ws of wss.clients){if(!ws.alive){ws.terminate();continue;}ws.alive=false;ws.ping();}},30000);
+  server.on('close',()=>{clearInterval(heartbeat);for(const ws of wss.clients)ws.terminate();wss.close();});
+  return server;
+}
+if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
+  const app=createApp({cameraToken:process.env.HOME_CAM_CAMERA_TOKEN,viewerPassword:process.env.HOME_CAM_VIEWER_PASSWORD,origin:process.env.HOME_CAM_ORIGIN,secure:process.env.HOME_CAM_DEV!=='1'});
+  app.listen(Number(process.env.PORT||8660),'127.0.0.1',()=>console.log('Home Cam on loopback :'+(process.env.PORT||8660)));
+}

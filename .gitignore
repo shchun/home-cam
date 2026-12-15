@@ -1,0 +1,7 @@
+.gradle/
+**/build/
+local.properties
+*.jks
+node_modules/
+.env
+deploy/*.secret

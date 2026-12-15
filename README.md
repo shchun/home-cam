@@ -1,0 +1,37 @@
+# Home Cam
+
+Independent Android camera + authenticated browser viewer. APK is installed directly; no store required.
+
+- [Initial MVP specification](docs/spec.md)
+- [Validation record](docs/validation.md)
+- [Published docs](https://shchun.github.io/home-cam/)
+
+## Development
+
+Requirements: JDK 17+, Android SDK 36, Node.js 22+.
+
+```powershell
+# Set Android SDK in local.properties or ANDROID_HOME
+.\gradlew.bat assembleDebug
+npm ci
+npm test
+```
+
+Server configuration (never commit real secrets):
+
+```text
+HOME_CAM_CAMERA_TOKEN=<random 32-byte hex>
+HOME_CAM_VIEWER_PASSWORD=<strong password, minimum 12 characters>
+HOME_CAM_ORIGIN=https://your-host
+PORT=8660
+```
+
+Run with these environment variables: npm start. The service binds to 127.0.0.1; use an HTTPS reverse proxy for /home-cam and /home-cam/*, including WebSocket upgrades. Use HOME_CAM_DEV=1 only for loopback HTTP testing.
+
+Enter the HTTPS server URL and camera token in the APK, start capture, and sign in on the viewer at /home-cam/. Keep the camera app in the foreground and both devices on the same Wi-Fi. The APK requests 640x480 at 15fps, shows a local preview, and sends a video-only WebRTC track. One camera and one viewer are supported.
+
+## Deployment
+
+See deploy/README.md. Keep Home Cam separate from existing services; do not replace their containers, volumes, or web roots.
+
+GitHub Pages source: main branch, /docs. Pages contains documentation only, with no camera frames, passwords, private addresses or APK credentials.
