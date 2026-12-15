@@ -25,6 +25,9 @@ final class RtcCamera implements AutoCloseable {
     private WebSocket socket;
     private volatile boolean closed;
     private boolean remoteSet;
+    private int connectionGeneration;
+    private boolean offerSent;
+    private final List<IceCandidate> gatheredCandidates=new ArrayList<>();
     private final List<IceCandidate> pending=new ArrayList<>();
     RtcCamera(Context context,SurfaceViewRenderer preview,Consumer<String> status){
         this.context=context;this.status=status;this.preview=preview;
@@ -85,6 +88,7 @@ final class RtcCamera implements AutoCloseable {
     }
     private void offer(){
         resetPeer();
+        final int generation=connectionGeneration;
         PeerConnection.RTCConfiguration config=new PeerConnection.RTCConfiguration(Collections.emptyList());
         config.sdpSemantics=PeerConnection.SdpSemantics.UNIFIED_PLAN;
         peer=factory.createPeerConnection(config,new PeerConnection.Observer(){
@@ -93,12 +97,15 @@ final class RtcCamera implements AutoCloseable {
                 status.accept(state==PeerConnection.IceConnectionState.CONNECTED?"영상 전송 중 · 앱을 열어 두세요.":"영상 연결: "+state);
             }
             public void onIceConnectionReceivingChange(boolean receiving){}
-            public void onIceGatheringChange(PeerConnection.IceGatheringState state){}
+            public void onIceGatheringChange(PeerConnection.IceGatheringState state){
+                if(state==PeerConnection.IceGatheringState.COMPLETE)submit(()->{
+                    if(connectionGeneration==generation)sendGatheredOffer();
+                });
+            }
             public void onIceCandidate(IceCandidate ice){
-                // Host candidates only; never advertise mobile/public/IPv6 interfaces.
-                if(!privateCandidate(ice.sdp))return;
-                try{send(new JSONObject().put("type","ice").put("candidate",ice.sdp).put("sdpMid",ice.sdpMid).put("sdpMLineIndex",ice.sdpMLineIndex));}
-                catch(JSONException ignored){}
+                if(privateCandidate(ice.sdp))submit(()->{
+                    if(connectionGeneration==generation){gatheredCandidates.add(ice);sendGatheredOffer();}
+                });
             }
             public void onIceCandidatesRemoved(IceCandidate[] candidates){}
             public void onAddStream(MediaStream stream){}
@@ -115,8 +122,7 @@ final class RtcCamera implements AutoCloseable {
                     if(peer!=current)return;
                     current.setLocalDescription(new Sdp(){
                         @Override public void onSetSuccess(){
-                            try{send(new JSONObject().put("type","offer").put("sdp",description.description));}
-                            catch(JSONException ignored){}
+                            submit(()->{if(peer==current)sendGatheredOffer();});
                         }
                         @Override public void onSetFailure(String error){status.accept("영상 제안 설정 실패");}
                     },description);
@@ -124,6 +130,19 @@ final class RtcCamera implements AutoCloseable {
             }
             @Override public void onCreateFailure(String error){status.accept("영상 제안 생성 실패");}
         },new MediaConstraints());
+    }
+    private void sendGatheredOffer(){
+        if(peer==null || offerSent || gatheredCandidates.isEmpty() || peer.iceGatheringState()!=PeerConnection.IceGatheringState.COMPLETE)return;
+        SessionDescription local=peer.getLocalDescription();
+        if(local==null)return;
+        // Send the description and its gathered LAN candidates atomically.
+        // The signaling server removes non-LAN candidates from this SDP.
+        StringBuilder complete=new StringBuilder(local.description);
+        // Android's getLocalDescription() can expose the original SDP without
+        // gathered candidates. This MVP has exactly one video media section.
+        for(IceCandidate ice:gatheredCandidates)complete.append("a=").append(ice.sdp).append("\r\n");
+        try{send(new JSONObject().put("type","offer").put("sdp",complete.toString()));offerSent=true;}
+        catch(JSONException ignored){}
     }
     static boolean privateCandidate(String candidate){
         String[] parts=candidate.split(" ");
@@ -134,7 +153,7 @@ final class RtcCamera implements AutoCloseable {
         return false;
     }
     private void send(JSONObject data){WebSocket ws=socket;if(ws!=null && !closed)ws.send(data.toString());}
-    private void resetPeer(){if(peer!=null){peer.close();peer.dispose();peer=null;}remoteSet=false;pending.clear();}
+    private void resetPeer(){connectionGeneration++;offerSent=false;gatheredCandidates.clear();if(peer!=null){peer.close();peer.dispose();peer=null;}remoteSet=false;pending.clear();}
     @Override public void close(){
         if(closed)return;closed=true;
         if(socket!=null){socket.close(1000,"stopped");socket=null;}

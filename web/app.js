@@ -1,7 +1,15 @@
 const $=id=>document.getElementById(id);
-let socket,peer,queue=[],generation=0;
+let socket,peer,queue=[],generation=0,diagnosticTimer;
 const status=text=>$('status').textContent=text;
-function clearPeer(){peer?.close();peer=null;queue=[];$('video').srcObject=null;$('placeholder').hidden=false;}
+function gathered(pc){
+  if(pc.iceGatheringState==='complete')return Promise.resolve();
+  return new Promise(resolve=>{
+    const done=()=>{clearTimeout(timer);pc.removeEventListener('icegatheringstatechange',change);resolve();};
+    const change=()=>{if(pc.iceGatheringState==='complete')done();};
+    const timer=setTimeout(done,5000);pc.addEventListener('icegatheringstatechange',change);change();
+  });
+}
+function clearPeer(){clearInterval(diagnosticTimer);peer?.close();peer=null;queue=[];$('video').srcObject=null;$('placeholder').hidden=false;}
 function close(){generation++;socket?.close();socket=null;clearPeer();}
 function connect(){
   close();const current=generation;
@@ -19,13 +27,26 @@ function connect(){
     if(data.type==='offer'){
       const earlyCandidates=queue;clearPeer();queue=earlyCandidates;
       const pc=peer=new RTCPeerConnection({iceServers:[]});
-      pc.ontrack=e=>{if(peer!==pc)return;$('video').srcObject=new MediaStream([e.track]);$('placeholder').hidden=true;};
-      pc.onconnectionstatechange=()=>{if(peer===pc)status({connected:'실시간 연결됨',failed:'연결 실패 · 같은 Wi-Fi인지 확인하세요.',disconnected:'연결 끊김'}[pc.connectionState]||'영상 연결 중');};
-      pc.onicecandidate=e=>{if(e.candidate && socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:'ice',...e.candidate.toJSON()}));};
+      pc.ontrack=e=>{if(peer!==pc)return;$('video').srcObject=new MediaStream([e.track]);};
+      let iceError='',localNetworkPermission='unsupported';
+      navigator.permissions?.query({name:'local-network'}).then(p=>{
+        localNetworkPermission=p.state;p.onchange=()=>{localNetworkPermission=p.state;};
+      }).catch(()=>{});
+      pc.onicecandidateerror=e=>{iceError=String(e.errorCode)+': '+e.errorText;};
+      diagnosticTimer=setInterval(async()=>{
+        if(peer!==pc || currentSocket.readyState!==WebSocket.OPEN)return;
+        const stats=[...await pc.getStats()].map(([,value])=>value);
+        const candidates=type=>stats.filter(s=>s.type===type).map(s=>({type:s.candidateType,protocol:s.protocol,address:s.address}));
+        currentSocket.send(JSON.stringify({type:'diagnostic',connectionState:pc.connectionState,iceConnectionState:pc.iceConnectionState,iceGatheringState:pc.iceGatheringState,signalingState:pc.signalingState,
+          localCandidates:candidates('local-candidate'),remoteCandidates:candidates('remote-candidate'),candidatePairs:stats.filter(s=>s.type==='candidate-pair').map(s=>({state:s.state,nominated:s.nominated,requestsSent:s.requestsSent,responsesReceived:s.responsesReceived})),
+          framesDecoded:stats.find(s=>s.type==='inbound-rtp' && s.kind==='video')?.framesDecoded,error:iceError,localNetworkPermission}));
+      },3000);
+      pc.onconnectionstatechange=()=>{if(peer===pc)status({connected:'실시간 연결됨',failed:localNetworkPermission==='denied'?'연결 실패 · 사이트 설정에서 로컬 네트워크를 허용하세요.':'연결 실패 · 기기 간 영상 통신을 확인하세요.',disconnected:'연결 끊김'}[pc.connectionState]||'영상 연결 중');};
       await pc.setRemoteDescription({type:'offer',sdp:data.sdp});
       if(current!==generation)return;
       for(const candidate of queue)await pc.addIceCandidate(candidate);queue=[];
       await pc.setLocalDescription(await pc.createAnswer());
+      await gathered(pc);
       if(current!==generation)return;
       currentSocket.send(JSON.stringify({type:'answer',sdp:pc.localDescription.sdp}));
     }
@@ -47,4 +68,5 @@ $('logout').onclick=async()=>{close();await fetch('./api/logout',{method:'POST'}
 $('reconnect').onclick=()=>connect();
 $('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await $('screen').requestFullscreen();}catch{status('이 브라우저는 전체 화면을 지원하지 않습니다.');}};
 $('video').onerror=()=>status('영상 재생 오류');
+$('video').onloadeddata=()=>{$('placeholder').hidden=true;};
 window.addEventListener('pagehide',close);

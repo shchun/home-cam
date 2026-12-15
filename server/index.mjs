@@ -10,6 +10,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true}) {
   if (!cameraToken || cameraToken.length<24 || !viewerPassword || viewerPassword.length<12 || !origin) throw Error('Strong camera token, viewer password and origin required');
   const sessions=new Map(), failures=new Map();
   let camera=null, viewer=null;
+  let diagnostics={};
   const send=(socket,value) => { if(socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify(value)); };
   const authenticated=req => {
     const token=/\bhc_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
@@ -22,6 +23,10 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true}) {
       res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",...extra});res.end(body);
     };
     if(req.url==='/health' && req.method==='GET') return reply(200,'ok');
+    if(req.url==='/home-cam/api/diagnostics' && req.method==='GET'){
+      if(!authenticated(req))return reply(401,'Unauthorized');
+      return reply(200,JSON.stringify({cameraOnline:!!camera,viewerOnline:!!viewer,...diagnostics}),'application/json');
+    }
     if(req.url==='/home-cam/api/login' && req.method==='POST'){
       if(req.headers.origin!==origin) return reply(403,'Forbidden');
       // Deliberately global: client-supplied forwarding headers are not trusted.
@@ -72,6 +77,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true}) {
       if(role==='camera')camera=ws;
       else {
         viewer=ws;
+        diagnostics={startedAt:new Date().toISOString(),userAgent:req.headers['user-agent'],cameraCandidates:[],viewerCandidates:[],offer:false,answer:false};
         ws.sessionToken=/\bhc_session=([a-f0-9]{64})/.exec(req.headers.cookie||'')?.[1];
         ws.expiryTimer=setTimeout(()=>ws.close(1008,'session expired'),sessions.get(ws.sessionToken)-Date.now());
       }
@@ -83,10 +89,26 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true}) {
         if(++count>200)return ws.close(1008,'rate limit');
         let data;try{data=JSON.parse(raw.toString());}catch{return ws.close(1008,'bad JSON');}
         if(!data || typeof data!=='object')return ws.close(1008,'bad message');
+        if(role==='viewer' && data.type==='diagnostic'){
+          const allowed=['connectionState','iceConnectionState','iceGatheringState','signalingState','localCandidates','remoteCandidates','candidatePairs','framesDecoded','error','localNetworkPermission'];
+          diagnostics.browser=Object.fromEntries(allowed.filter(key=>key in data).map(key=>[key,JSON.stringify(data[key]).slice(0,1500)]));
+          return;
+        }
         if((role==='camera' && data.type==='offer' && typeof data.sdp==='string') ||
            (role==='viewer' && data.type==='answer' && typeof data.sdp==='string') ||
            (data.type==='ice' && typeof data.candidate==='string' && typeof data.sdpMLineIndex==='number')){
-          if(data.type==='ice' && !localCandidate(data.candidate))return;
+          if(data.type==='offer' || data.type==='answer'){
+            diagnostics[data.type]=true;
+            diagnostics[role+'SdpCandidates']=data.sdp.split(/\r?\n/).filter(line=>line.startsWith('a=candidate:')).map(line=>{
+              const parts=line.slice(2).split(/\s+/);return {address:parts[4],protocol:parts[2],type:parts[7],forwarded:localCandidate(line.slice(2))};
+            }).slice(0,30);
+          }
+          if(data.type==='ice'){
+            const parts=data.candidate.trim().split(/\s+/);
+            const list=diagnostics[role+'Candidates'];
+            if(list && list.length<30)list.push({address:parts[4],protocol:parts[2],type:parts[7],forwarded:localCandidate(data.candidate)});
+            if(!localCandidate(data.candidate))return;
+          }
           if(data.sdp)data.sdp=localSdp(data.sdp);
           send(role==='camera'?viewer:camera,data);
         } else ws.close(1008,'invalid signal');

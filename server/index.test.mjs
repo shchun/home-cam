@@ -19,6 +19,7 @@ test('login, authenticated signaling, role checks, logout revocation',async t=>{
   const app=createApp({cameraToken:secret,viewerPassword:'test-viewer-password',origin,secure:false});
   app.listen(0,'127.0.0.1');await once(app,'listening');
   const base='http://127.0.0.1:'+app.address().port,wsbase=base.replace('http','ws');
+  assert.equal((await fetch(base+'/home-cam/api/diagnostics')).status,401);
   const sockets=[];
   t.after(()=>{for(const socket of sockets)socket.terminate();app.close();});
   const login=password=>fetch(base+'/home-cam/api/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({password})});
@@ -26,6 +27,7 @@ test('login, authenticated signaling, role checks, logout revocation',async t=>{
   assert.equal((await login('wrong')).status,401);
   const auth=await login('test-viewer-password');assert.equal(auth.status,200);
   const cookie=auth.headers.get('set-cookie').split(';')[0];
+  assert.equal((await fetch(base+'/home-cam/api/diagnostics',{headers:{Cookie:cookie}})).status,200);
   assert.match(auth.headers.get('set-cookie'),/HttpOnly/);
   const denied=new WebSocket(wsbase+'/home-cam/ws/viewer',{origin});denied.on('error',()=>{});
   const [,denial]=await once(denied,'unexpected-response');
@@ -38,8 +40,11 @@ test('login, authenticated signaling, role checks, logout revocation',async t=>{
   assert.equal(JSON.parse((await online)[0]).online,true);
   assert.equal(JSON.parse((await ready)[0]).type,'viewer-ready');
   const offer=once(viewer,'message');
-  camera.send(JSON.stringify({type:'offer',sdp:'v=0'}));
-  assert.equal(JSON.parse((await offer)[0]).type,'offer');
+  camera.send(JSON.stringify({type:'offer',sdp:'v=0\r\na=candidate:1 1 udp 1 192.168.1.20 5000 typ host\r\na=candidate:2 1 udp 1 8.8.8.8 5001 typ host\r\n'}));
+  const forwardedOffer=JSON.parse((await offer)[0]);
+  assert.equal(forwardedOffer.type,'offer');
+  assert.match(forwardedOffer.sdp,/192\.168\.1\.20/);
+  assert.equal(forwardedOffer.sdp.includes('8.8.8.8'),false);
   const answer=once(camera,'message');
   viewer.send(JSON.stringify({type:'answer',sdp:'v=0'}));
   assert.equal(JSON.parse((await answer)[0]).type,'answer');
