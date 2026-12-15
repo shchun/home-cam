@@ -1,5 +1,7 @@
 # 홈캠 프로젝트
 
+The web viewer shows last frame receipt time, marks video stale after 6 seconds, and reconnects after a 20-second frame gap. Explicitly ending viewing prevents automatic restart on network recovery. Camera status refreshes while viewing. deploy/update-web.py updates static assets without restarting the service or clearing login sessions.
+
 Galaxy Tab and Galaxy Z Fold5 can both remain on remote standby. Select the camera after signing in on the web. Each device has a separate camera token; streams and capture state are isolated, with one viewer per camera. Set HOME_CAM_ADDITIONAL_CAMERAS to a private JSON array of objects containing id, name and token. Never commit real tokens. Run node tests/verify-camera-switch.mjs for the local synthetic-frame camera-switching integration test.
 
 Production viewing uses Google account login with a server-side account allowlist. The owner confirmed Google login and camera viewing. Password login is disabled and the retired viewer password was removed from the runtime configuration. See [the setup guide](docs/google-login.md).

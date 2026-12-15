@@ -14,7 +14,7 @@ const app=createApp({origin,cameraToken:devices[0].token,viewerPassword:'test-pa
 app.listen(port,'127.0.0.1');await once(app,'listening');
 const browser=await chromium.launch({channel:'chrome',headless:true});
 const page=await browser.newPage({viewport:{width:480,height:900}});
-const sockets=[],timers=new Set(),starts={},stops={};
+const sockets=[],timers=new Set(),starts={},stops={},paused=new Set();
 try{
  for(const device of devices){
   const encoded=await page.evaluate(color=>{
@@ -29,11 +29,12 @@ try{
    const message=JSON.parse(raw.toString());
    if(message.type==='relay-start'){
     starts[device.id]=(starts[device.id]||0)+1;
-    timer=setInterval(()=>{if(socket.readyState===WebSocket.OPEN)socket.send(frame);},100);timers.add(timer);
+    timer=setInterval(()=>{if(socket.readyState===WebSocket.OPEN && !paused.has(device.id))socket.send(frame);},100);timers.add(timer);
    }
    if(message.type==='viewer-left'){stops[device.id]=(stops[device.id]||0)+1;clearInterval(timer);}
   });
  }
+ await page.clock.install();
  await page.goto(origin+'/home-cam/');
  await page.locator('#password').fill('test-password-123');await page.locator('#login button').click();
  await page.waitForFunction(()=>{
@@ -47,11 +48,27 @@ try{
   const pixel=c.getContext('2d').getImageData(0,0,1,1).data;return pixel[2]>200 && pixel[0]<30;
  });
  assert.equal(stops.tablet,1);assert.equal(starts.fold5,1);
+ assert.match(await page.locator('#frame-time').innerText(),/마지막 수신/);
+ paused.add('fold5');
+ await new Promise(resolve=>setTimeout(resolve,200));
+ await page.clock.fastForward(7000);
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('영상 갱신 지연'));
+ assert.equal(await page.locator('#placeholder').isVisible(),true);
+ await page.clock.fastForward(15000);
+ await page.clock.fastForward(1500);
+ for(let i=0;i<50 && (starts.fold5||0)<2;i++)await new Promise(resolve=>setTimeout(resolve,100));
+ assert.ok(starts.fold5>=2,'stalled video should restart its connection');
+ paused.delete('fold5');
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('실시간 연결됨'));
+ const stopsBeforeLogout=stops.fold5||0,startsBeforeLogout=starts.fold5;
  await page.locator('#logout').click();
  await page.waitForFunction(()=>document.querySelector('#relay').hidden);
  await new Promise(resolve=>setTimeout(resolve,100));
- assert.equal(stops.fold5,1);
- console.log(JSON.stringify({cameraSelector:true,tabletFrame:true,foldFrame:true,switchStopsPrevious:true,logoutStopsSelected:true}));
+ assert.equal(stops.fold5,stopsBeforeLogout+1);
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await new Promise(resolve=>setTimeout(resolve,100));
+ assert.equal(starts.fold5,startsBeforeLogout,'network recovery must not undo an explicit stop');
+ console.log(JSON.stringify({cameraSelector:true,tabletFrame:true,foldFrame:true,switchStopsPrevious:true,staleVideoDetected:true,stalledStreamReconnects:true,logoutStopsSelected:true,noRestartAfterExplicitStop:true}));
 }finally{
  for(const timer of timers)clearInterval(timer);
  for(const socket of sockets)socket.terminate();
