@@ -1,4 +1,14 @@
-# Home Cam
+# 홈캠 프로젝트
+
+## Current behavior: v0.2 remote standby
+
+Enable **원격 대기 켜기** once while the tablet app is visible. A camera foreground service keeps the control connection and status notification. The camera stays closed while idle. Authenticated web viewing automatically opens the rear camera through server relay; logout or viewer disconnect closes it.
+
+The viewer may use a different Wi-Fi or mobile network. The same-exit-IP restriction has been removed. After reboot, force-stop, or explicit standby stop, arm standby locally again. Tokens remain in service memory. Continuous power is recommended for long standby use.
+
+See [the current guide](docs/remote-standby.md). Build with .\\gradlew.bat assembleDebug lintDebug. Run npm test, node tests/verify-relay.mjs, or (with an authorized armed tablet and HOME_CAM_ADB_SERIAL set) node tests/verify-standby.mjs.
+
+Earlier MVP notes below include superseded setup steps and same-network restrictions.
 
 Independent Android camera + authenticated browser viewer. APK is installed directly; no store required.
 

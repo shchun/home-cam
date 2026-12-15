@@ -56,10 +56,18 @@ test('relay sends camera frames only after viewer selection, and logout stops it
   await closed;assert.equal(JSON.parse((await left)[0]).type,'viewer-left');
 });
 
-test('relay rejects viewers using a different network exit address',async t=>{
-  const {viewer}=await relayPair(t,'198.51.100.2');
+test('authenticated remote viewers can activate relay from a different network',async t=>{
+  const {viewer,camera,base,cookie}=await relayPair(t,'198.51.100.2');
+  const start=once(camera,'message');
   const response=once(viewer,'message');viewer.send(JSON.stringify({type:'relay-start'}));
-  const result=JSON.parse((await response)[0]);assert.equal(result.active,false);assert.match(result.error,/같은 네트워크/);
+  const result=JSON.parse((await response)[0]);assert.equal(result.active,true);
+  assert.equal(JSON.parse((await start)[0]).type,'relay-start');
+  const frame=Buffer.from([0,255,216,255,217]),received=once(viewer,'message');
+  camera.send(frame);assert.deepEqual((await received)[0],frame);
+  const state=once(viewer,'message');camera.send(JSON.stringify({type:'camera-state',capturing:true}));
+  assert.equal(JSON.parse((await state)[0]).capturing,true);
+  const diagnostics=await (await fetch(base+'/home-cam/api/diagnostics',{headers:{Cookie:cookie}})).json();
+  assert.equal(diagnostics.cameraCapturing,true);
 });
 
 test('login, authenticated signaling, role checks, logout revocation',async t=>{
@@ -68,6 +76,7 @@ test('login, authenticated signaling, role checks, logout revocation',async t=>{
   app.listen(0,'127.0.0.1');await once(app,'listening');
   const base='http://127.0.0.1:'+app.address().port,wsbase=base.replace('http','ws');
   assert.equal((await fetch(base+'/home-cam/api/diagnostics')).status,401);
+  assert.equal((await fetch(base+'/home-cam/api/session')).status,401);
   const sockets=[];
   t.after(()=>{for(const socket of sockets)socket.terminate();app.close();});
   const login=password=>fetch(base+'/home-cam/api/login',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({password})});
@@ -76,6 +85,7 @@ test('login, authenticated signaling, role checks, logout revocation',async t=>{
   const auth=await login('test-viewer-password');assert.equal(auth.status,200);
   const cookie=auth.headers.get('set-cookie').split(';')[0];
   assert.equal((await fetch(base+'/home-cam/api/diagnostics',{headers:{Cookie:cookie}})).status,200);
+  assert.equal((await fetch(base+'/home-cam/api/session',{headers:{Cookie:cookie}})).status,200);
   assert.match(auth.headers.get('set-cookie'),/HttpOnly/);
   const denied=new WebSocket(wsbase+'/home-cam/ws/viewer',{origin});denied.on('error',()=>{});
   const [,denial]=await once(denied,'unexpected-response');

@@ -15,8 +15,7 @@ try{
   await page.locator('#password').fill(env.HOME_CAM_VIEWER_PASSWORD);
   await page.locator('#login button').click();
   await page.waitForFunction(()=>document.querySelector('#login').hidden);
-  await page.locator('#compatible').click();
-  await page.waitForFunction(()=>!document.querySelector('#relay').hidden && document.querySelector('#status').textContent.includes('호환 모드 · 실시간'),{},{timeout:20000});
+  await page.waitForFunction(()=>!document.querySelector('#relay').hidden && document.querySelector('#status').textContent.includes('서버 중계 모드 · 실시간'),{},{timeout:30000});
   const samples=[];
   for(let i=0;i<3;i++){
     samples.push(await page.evaluate(()=>({frames:window.relayBinaryFrames,width:document.querySelector('#relay').width,height:document.querySelector('#relay').height,status:document.querySelector('#status').textContent})));

@@ -1,3 +1,5 @@
+> v0.2: Server relay is the default and authenticated viewers may use a different network. Matching exit addresses are no longer required. Historical v0.1 restrictions below are superseded. See ../docs/remote-standby.md.
+
 # VM deployment
 
 Run a separate home-cam container with host networking, .env (mode 600), and server loopback port 8660. No additional public ports or router forwarding are required.

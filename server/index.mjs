@@ -11,6 +11,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
   const sessions=new Map(), failures=new Map();
   let camera=null, viewer=null;
   let relayViewer=null;
+  let cameraCapturing=false;
   let diagnostics={};
   const send=(socket,value) => { if(socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify(value)); };
   const authenticated=req => {
@@ -24,9 +25,13 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
       res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",...extra});res.end(body);
     };
     if(req.url==='/health' && req.method==='GET') return reply(200,'ok');
+    if(req.url==='/home-cam/api/session' && req.method==='GET'){
+      if(!authenticated(req))return reply(401,'Unauthorized');
+      return reply(200,JSON.stringify({authenticated:true,cameraOnline:!!camera}),'application/json');
+    }
     if(req.url==='/home-cam/api/diagnostics' && req.method==='GET'){
       if(!authenticated(req))return reply(401,'Unauthorized');
-      return reply(200,JSON.stringify({cameraOnline:!!camera,viewerOnline:!!viewer,...diagnostics}),'application/json');
+      return reply(200,JSON.stringify({cameraOnline:!!camera,viewerOnline:!!viewer,cameraCapturing,...diagnostics}),'application/json');
     }
     if(req.url==='/home-cam/api/login' && req.method==='POST'){
       if(req.headers.origin!==origin) return reply(403,'Forbidden');
@@ -76,7 +81,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
     wss.handleUpgrade(req,socket,head,ws=>{
       ws.alive=true;ws.on('pong',()=>ws.alive=true);
       ws.clientAddress=clientAddress(req,trustProxy);
-      if(role==='camera')camera=ws;
+      if(role==='camera'){camera=ws;cameraCapturing=false;}
       else {
         viewer=ws;
         diagnostics={startedAt:new Date().toISOString(),userAgent:req.headers['user-agent'],cameraCandidates:[],viewerCandidates:[],offer:false,answer:false};
@@ -91,7 +96,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
         if(++count>200)return ws.close(1008,'rate limit');
         if(isBinary){
           if(role!=='camera')return ws.close(1008,'camera frames only');
-          if(relayViewer!==viewer || !viewer || !camera?.clientAddress || camera.clientAddress!==viewer.clientAddress)return;
+          if(relayViewer!==viewer || !viewer)return;
           if(raw.length<5 || raw[0]>3 || raw[1]!==255 || raw[2]!==216)return ws.close(1008,'bad frame');
           if(viewer.readyState===WebSocket.OPEN && viewer.bufferedAmount<262144){
             viewer.send(raw,{binary:true});diagnostics.relayFrames=(diagnostics.relayFrames||0)+1;
@@ -102,13 +107,15 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
         let data;try{data=JSON.parse(raw.toString());}catch{return ws.close(1008,'bad JSON');}
         if(!data || typeof data!=='object')return ws.close(1008,'bad message');
         if(role==='viewer' && data.type==='relay-start'){
-          if(secure && !trustProxy){send(ws,{type:'relay',active:false,error:'호환 모드 서버 설정이 필요합니다.'});return;}
           if(!camera){send(ws,{type:'relay',active:false,error:'카메라가 오프라인입니다.'});return;}
-          if(!ws.clientAddress || ws.clientAddress!==camera.clientAddress){
-            send(ws,{type:'relay',active:false,error:'호환 모드는 카메라와 같은 네트워크에서 사용하세요. VPN 연결 여부도 확인하세요.'});return;
-          }
           relayViewer=ws;diagnostics.mode='relay';diagnostics.relayFrames=0;
           send(ws,{type:'relay',active:true});send(camera,{type:'relay-start'});return;
+        }
+        if(role==='camera' && data.type==='camera-error'){
+          send(viewer,{type:'camera-error',error:'카메라를 시작할 수 없습니다. 탭의 원격 대기 상태를 확인하세요.'});return;
+        }
+        if(role==='camera' && data.type==='camera-state' && typeof data.capturing==='boolean'){
+          cameraCapturing=data.capturing;send(viewer,{type:'camera-state',capturing:cameraCapturing});return;
         }
         if(role==='viewer' && data.type==='diagnostic'){
           const allowed=['connectionState','iceConnectionState','iceGatheringState','signalingState','localCandidates','remoteCandidates','candidatePairs','framesDecoded','error','localNetworkPermission'];
@@ -137,7 +144,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
       ws.on('error',()=>{});
       ws.on('close',()=>{
         clearTimeout(ws.expiryTimer);
-        if(role==='camera' && camera===ws){camera=null;relayViewer=null;send(viewer,{type:'camera',online:false});}
+        if(role==='camera' && camera===ws){camera=null;cameraCapturing=false;relayViewer=null;send(viewer,{type:'camera',online:false});}
         if(role==='viewer' && viewer===ws){relayViewer=null;viewer=null;send(camera,{type:'viewer-left'});}
       });
     });
