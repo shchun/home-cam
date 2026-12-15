@@ -1,6 +1,6 @@
 # 홈캠 프로젝트
 
-Google account login integration is prepared and gated by configuration. See [the setup guide](docs/google-login.md). Production password login remains available until a real Google web client ID and allowed accounts are configured and verified.
+Google account login is enabled in production with a configured web client and server-side account allowlist. See [the setup guide](docs/google-login.md). Password login remains as a transition fallback while the owner confirms actual Google login and camera viewing.
 
 ## Current behavior: v0.2 remote standby
 

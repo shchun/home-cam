@@ -89,7 +89,8 @@ async function setupAuth(){
   try{
     const response=await fetch('./api/auth-config');
     if(!response.ok)throw Error('auth config');
-    authConfig=await response.json();showLogin();
+    authConfig=await response.json();
+    if(!socket || socket.readyState!==WebSocket.OPEN)showLogin();
     if(!authConfig.googleEnabled)return;
     const challengeResponse=await fetch('./api/google-challenge');
     if(!challengeResponse.ok)throw Error('challenge');
@@ -108,4 +109,5 @@ async function setupAuth(){
     window.google.accounts.id.renderButton($('google-button'),{theme:'outline',size:'large',text:'signin_with',shape:'rectangular',locale:'ko'});
   }catch{if(authConfig.googleEnabled)status('Google 로그인을 불러오지 못했습니다. 새로고침해 주세요.');}
 }
-setupAuth().then(connect);
+setupAuth();
+connect();

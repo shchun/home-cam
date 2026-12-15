@@ -35,7 +35,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true, tru
   const server=http.createServer(async(req,res)=>{
     try {
     const reply=(code,body,type='text/plain; charset=utf-8',extra={})=>{
-      const googlePolicy=googleEnabled?"script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://accounts.google.com/o/fedcm/;":"script-src 'self'; style-src 'self'; connect-src 'self';";
+      const googlePolicy=googleEnabled?"script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: https://lh3.googleusercontent.com; frame-src https://accounts.google.com/gsi/; connect-src 'self' https://accounts.google.com/gsi/ https://accounts.google.com/o/fedcm/;":"script-src 'self'; style-src 'self'; connect-src 'self';";
       res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin','Content-Security-Policy':"default-src 'self'; "+googlePolicy+" media-src 'self' blob:; frame-ancestors 'none'",...(googleEnabled?{'Cross-Origin-Opener-Policy':'same-origin-allow-popups'}:{}),...extra});res.end(body);
     };
     if(req.url==='/health' && req.method==='GET') return reply(200,'ok');
