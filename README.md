@@ -53,3 +53,9 @@ Relay mode requires camera and viewer to have the same proxy-verified network ex
 VM relay uses server bandwidth and terminates TLS on the VM, where frame contents are accessible. Frames are kept in memory and no recording files are created. Encoding and forwarding stop when the viewer logs out or disconnects.
 
 Run node tests/verify-relay.mjs for a real-camera relay smoke test.
+
+## MVP closeout
+
+The first working browser stream was confirmed by the user. See [today's closeout](docs/mvp-closeout.md) for the exact completed scope and remaining limitations.
+
+The owner's actual goal is watching their rabbit at home while away. Remote viewing, making server relay the default, and renaming the current compatibility mode are next steps; the current same-exit-IP restriction is still in place.
