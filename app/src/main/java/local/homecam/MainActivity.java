@@ -24,7 +24,14 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         LinearLayout layout=new LinearLayout(this);
-        layout.setOrientation(1);layout.setPadding(32,48,32,32);
+        layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(32,48,32,32);
+        layout.setOnApplyWindowInsetsListener((view,insets)->{
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets bars=insets.getInsets(android.view.WindowInsets.Type.systemBars());
+                view.setPadding(32+bars.left,32+bars.top,32+bars.right,32+bars.bottom);
+            }else view.setPadding(32+insets.getSystemWindowInsetLeft(),32+insets.getSystemWindowInsetTop(),32+insets.getSystemWindowInsetRight(),32+insets.getSystemWindowInsetBottom());
+            return insets;
+        });
         status=new TextView(this);status.setTextSize(18);
         status.setText("Home Cam\n같은 Wi-Fi에서 웹 뷰어에 연결합니다.\n앱을 열어 두면 후면 카메라를 전송합니다.");
         endpoint=new EditText(this);endpoint.setSingleLine(true);endpoint.setHint("https://서버/home-cam/");
@@ -65,6 +72,11 @@ public class MainActivity extends Activity {
             active=true;
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             int current=++generation;
+            // Each capture session owns its renderer, including asynchronous cleanup.
+            LinearLayout parent=(LinearLayout)preview.getParent();
+            parent.removeView(preview);
+            preview=new SurfaceViewRenderer(this);
+            parent.addView(preview,new LinearLayout.LayoutParams(-1,0,1));
             camera=new RtcCamera(this,preview,message->runOnUiThread(()->{if(active && current==generation)status.setText("Home Cam\n"+message);}));
             camera.start(uri,secret);
             token.setText("");

@@ -5,3 +5,6 @@ local.properties
 node_modules/
 .env
 deploy/*.secret
+*.tar.gz
+artifacts/
+ACCESS-LOCAL.txt

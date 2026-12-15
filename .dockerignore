@@ -6,3 +6,5 @@ app
 build
 docs
 artifacts
+artifacts
+tests

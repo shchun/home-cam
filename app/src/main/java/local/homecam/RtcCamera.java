@@ -130,7 +130,7 @@ final class RtcCamera implements AutoCloseable {
         if(parts.length<8 || !"host".equals(parts[7]))return false;
         String ip=parts[4];
         if(ip.startsWith("10.") || ip.startsWith("192.168."))return true;
-        if(ip.startsWith("172."))try{int n=Integer.parseInt(ip.split("\.")[1]);return n>=16 && n<=31;}catch(Exception ignored){}
+        if(ip.startsWith("172."))try{int n=Integer.parseInt(ip.split("[.]")[1]);return n>=16 && n<=31;}catch(Exception ignored){}
         return false;
     }
     private void send(JSONObject data){WebSocket ws=socket;if(ws!=null && !closed)ws.send(data.toString());}

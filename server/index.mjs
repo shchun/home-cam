@@ -17,6 +17,7 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true}) {
     if(!expires || expires<Date.now()){sessions.delete(token);return false;} return true;
   };
   const server=http.createServer(async(req,res)=>{
+    try {
     const reply=(code,body,type='text/plain; charset=utf-8',extra={})=>{
       res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",...extra});res.end(body);
     };
@@ -53,7 +54,13 @@ export function createApp({cameraToken, viewerPassword, origin, secure=true}) {
     const file=assets[req.url];if(!file)return reply(404,'Not found');
     try{reply(200,await readFile(new URL('../web/'+file,import.meta.url)),file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html; charset=utf-8');}
     catch{reply(500,'Asset unavailable');}
+    } catch {
+      if(!res.headersSent)res.writeHead(400,{'Connection':'close'});
+      res.end();
+    }
   });
+  server.requestTimeout=15000;
+  server.headersTimeout=10000;
   const wss=new WebSocketServer({noServer:true,maxPayload:65536});
   server.on('upgrade',(req,socket,head)=>{
     const role=req.url==='/home-cam/ws/camera'?'camera':req.url==='/home-cam/ws/viewer'?'viewer':null;

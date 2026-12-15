@@ -35,3 +35,9 @@ Enter the HTTPS server URL and camera token in the APK, start capture, and sign 
 See deploy/README.md. Keep Home Cam separate from existing services; do not replace their containers, volumes, or web roots.
 
 GitHub Pages source: main branch, /docs. Pages contains documentation only, with no camera frames, passwords, private addresses or APK credentials.
+
+## Live verification
+
+With the APK already capturing and local .env configured, run node tests/verify-live.mjs. This uses locally installed Chrome, verifies actual decoded frames, full-screen, reconnect and logout, and writes private screenshots/results under ignored artifacts/.
+
+Optionally set HOME_CAM_ADB_SERIAL to the authorized camera device serial to also verify stop/restart and background/return behavior. Do not run this option while another task is using that device.
