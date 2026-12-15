@@ -13,6 +13,8 @@ page.on('pageerror',e=>console.log('Page error:',e.message));
 page.on('console',msg=>{if(msg.type()==='error')console.log('Browser error:',msg.text());});
 try{
   await page.goto(env.HOME_CAM_ORIGIN+'/home-cam/');
+  if(await page.title()!=='Home Cam')throw Error('Unexpected viewer application');
+  if(await page.evaluate(()=>!!navigator.serviceWorker?.controller))throw Error('Unexpected service worker controls the viewer');
   await page.locator('#password').fill('incorrect-password');
   await page.locator('#login button').click();
   await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('비밀번호를 확인'));

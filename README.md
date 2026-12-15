@@ -41,3 +41,5 @@ GitHub Pages source: main branch, /docs. Pages contains documentation only, with
 With the APK already capturing and local .env configured, run node tests/verify-live.mjs. This uses locally installed Chrome, verifies actual decoded frames, full-screen, reconnect and logout, and writes private screenshots/results under ignored artifacts/.
 
 Optionally set HOME_CAM_ADB_SERIAL to the authorized camera device serial to also verify stop/restart and background/return behavior. Do not run this option while another task is using that device.
+
+- [서비스 주소와 배포 구조](docs/deployment.md)

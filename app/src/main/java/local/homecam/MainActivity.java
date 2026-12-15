@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
         status=new TextView(this);status.setTextSize(18);
         status.setText("Home Cam\n같은 Wi-Fi에서 웹 뷰어에 연결합니다.\n앱을 열어 두면 후면 카메라를 전송합니다.");
         endpoint=new EditText(this);endpoint.setSingleLine(true);endpoint.setHint("https://서버/home-cam/");
-        endpoint.setText(getPreferences(0).getString("endpoint","https://chat.precipi.com/home-cam/"));
+        endpoint.setText(getPreferences(0).getString("endpoint","https://homecam.precipi.com/home-cam/"));
         token=new EditText(this);token.setSingleLine(true);token.setHint("카메라 연결 토큰");
         token.setInputType(129);
         Button start=new Button(this);start.setText("촬영 시작");

@@ -40,6 +40,8 @@ Galaxy Tab APK ── WSS / 카메라 토큰 ──┐
         └──── WebRTC 암호화 영상 / 같은 Wi-Fi ──── Galaxy Tab
 ```
 
+웹 시청 주소는 https://homecam.precipi.com/home-cam/ 이다. 기존 Hermes와 호스트 이름을 분리해 서비스워커 충돌을 방지한다. 자세한 내용은 [배포 구조](deployment.html)를 참고한다.
+
 VM은 로그인과 SDP/ICE 연결 정보만 중계한다. 실제 영상은 단말과 브라우저 사이에서 WebRTC로 전송한다. STUN/TURN 서버를 사용하지 않으며 공유기의 포트를 열지 않는다. 시그널링은 공개 IPv4/IPv6·relay·srflx 후보를 제거하고 사설 IPv4 및 브라우저의 mDNS host 후보만 전달한다.
 
 같은 Wi-Fi는 운용 조건이다. 서로 라우팅 가능한 다른 사설망·VPN까지 암호학적으로 구분하는 기능은 없다. AP 격리, 게스트 Wi-Fi, VLAN 방화벽에서는 연결이 실패할 수 있다. 외부 접속은 이번 MVP의 보장 범위가 아니다.

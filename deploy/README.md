@@ -23,3 +23,21 @@ If the existing host has a global basic_auth middleware, exclude only these path
 Before changing a shared reverse proxy: back up its configuration, validate the candidate with the same runtime environment, reload without restart, and verify both the original site and Home Cam. Roll back the backup if either check fails.
 
 Never log Docker environment data or upload .env to GitHub.
+
+## Dedicated origin (current deployment)
+
+Use a separate hostname from any existing PWA. A root-scoped service worker can intercept navigation to a new path under the same origin, even when the reverse proxy returns the right application.
+
+Current viewer: https://homecam.precipi.com/home-cam/
+
+```caddy
+homecam.precipi.com {
+    @root path /
+    redir @root /home-cam/ 302
+    reverse_proxy 127.0.0.1:8660
+}
+```
+
+Set HOME_CAM_ORIGIN=https://homecam.precipi.com. Route53 maps this hostname to the existing VM; Caddy serves both sites on 443. No new public service port is required.
+
+deploy/isolate-origin.py documents the guarded migration for the current VM. Keep the original chat host configuration and authentication intact.
